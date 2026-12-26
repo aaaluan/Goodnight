@@ -1,8 +1,21 @@
 package com.jinye.haomian.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,14 +28,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
@@ -40,12 +54,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.jinye.haomian.data.prefs.UserSettings
+import com.jinye.haomian.data.db.SleepRecordEntity
 import com.jinye.haomian.domain.DateLabels
 import com.jinye.haomian.domain.SleepDay
 import com.jinye.haomian.reminders.ReminderType
@@ -56,11 +75,7 @@ import com.jinye.haomian.ui.theme.LocalGoodnightPalette
 import com.kyant.backdrop.Backdrop
 import java.time.LocalDate
 import java.time.LocalTime
-
-private sealed interface HistoryItem {
-    data class MonthHeader(val year: Int, val month: Int) : HistoryItem
-    data class DayEntry(val date: LocalDate) : HistoryItem
-}
+import java.time.YearMonth
 
 @Composable
 fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
@@ -76,84 +91,59 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
             }
         }
     }
-    val entries = remember(today, records, settings.firstUseDay) {
+    val earliest = remember(today, records, settings.firstUseDay) {
         val firstUse = settings.firstUseDay?.let { runCatching { SleepDay.parse(it) }.getOrNull() }
-        val earliest = listOfNotNull(firstUse, byDay.keys.minOrNull(), today).min()
-        val days = generateSequence(today) { it.minusDays(1) }.takeWhile { !it.isBefore(earliest) }.toList()
-        buildList {
-            var lastYearMonth = -1
-            days.forEach { date ->
-                val yearMonth = date.year * 100 + date.monthValue
-                if (yearMonth != lastYearMonth) {
-                    add(HistoryItem.MonthHeader(date.year, date.monthValue))
-                    lastYearMonth = yearMonth
-                }
-                add(HistoryItem.DayEntry(date))
-            }
-        }
+        listOfNotNull(firstUse, byDay.keys.minOrNull(), today).min()
     }
+    val currentMonth = remember(today) { YearMonth.from(today) }
+    val earliestMonth = remember(earliest) { YearMonth.from(earliest) }
+    var selectedMonth by remember { mutableStateOf(currentMonth) }
+    val month = selectedMonth.coerceIn(earliestMonth, currentMonth)
     var editingDay by remember { mutableStateOf<LocalDate?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
     ) {
-        item(key = "header") {
-            Column(Modifier.padding(bottom = 4.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Text("历史记录", style = MaterialTheme.typography.headlineMedium, color = palette.textPrimary)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "轻点日期，查看当天的上床与放下手机时间",
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textSecondary,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        CalendarCard(
+            backdrop = backdrop,
+            month = month,
+            currentMonth = currentMonth,
+            earliestMonth = earliestMonth,
+            today = today,
+            byDay = byDay,
+            onMonthChange = { selectedMonth = it },
+            onDayClick = { editingDay = it },
+        )
+
+        if (records.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            GlassCard(
+                backdrop = backdrop,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(18.dp),
+            ) {
                 Text(
-                    text = "历史记录",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = palette.textPrimary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "轻点任意一天，可以修改、补录或删除记录",
+                    text = "还没有打卡记录。回到首页完成今晚的打卡，这里就会出现你的第一条记录。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary,
                 )
             }
         }
-        if (records.isEmpty()) {
-            item(key = "empty") {
-                GlassCard(
-                    backdrop = backdrop,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(18.dp),
-                ) {
-                    Text(
-                        text = "还没有打卡记录。回到首页完成今晚的打卡，这里就会出现你的第一条记录。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary,
-                    )
-                }
-            }
-        }
-        items(
-            items = entries,
-            key = { entry ->
-                when (entry) {
-                    is HistoryItem.MonthHeader -> "m-${entry.year}-${entry.month}"
-                    is HistoryItem.DayEntry -> "d-${entry.date}"
-                }
-            },
-        ) { entry ->
-            when (entry) {
-                is HistoryItem.MonthHeader -> Text(
-                    text = "${entry.year}年${entry.month}月",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = palette.textSecondary,
-                    modifier = Modifier.padding(start = 4.dp, top = 10.dp),
-                )
-                is HistoryItem.DayEntry -> DayRow(
-                    backdrop = backdrop,
-                    date = entry.date,
-                    today = today,
-                    record = byDay[entry.date],
-                    onClick = { editingDay = entry.date },
-                )
-            }
-        }
+
+        Spacer(Modifier.height(24.dp))
     }
 
     val editing = editingDay
@@ -161,6 +151,7 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
         val record = byDay[editing]
         RecordEditDialog(
             day = editing,
+            today = today,
             initialBed = record?.bedTime?.let { SleepDay.clockTimeOf(it) },
             initialPhone = record?.phoneDownTime?.let { SleepDay.clockTimeOf(it) },
             defaultBed = LocalTime.of(settings.bedHour, settings.bedMinute),
@@ -179,74 +170,316 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
 }
 
 @Composable
-private fun DayRow(
+private fun CalendarCard(
     backdrop: Backdrop,
-    date: LocalDate,
+    month: YearMonth,
+    currentMonth: YearMonth,
+    earliestMonth: YearMonth,
     today: LocalDate,
-    record: com.jinye.haomian.data.db.SleepRecordEntity?,
-    onClick: () -> Unit,
+    byDay: Map<LocalDate, SleepRecordEntity>,
+    onMonthChange: (YearMonth) -> Unit,
+    onDayClick: (LocalDate) -> Unit,
 ) {
     val palette = LocalGoodnightPalette.current
-    val hasAny = record?.bedTime != null || record?.phoneDownTime != null
-    val complete = record?.isComplete == true
-    val isToday = date == today
-    val isYesterday = date == today.minusDays(1)
+    val (completeCount, partialCount) = remember(month, byDay) {
+        var complete = 0
+        var partial = 0
+        byDay.forEach { (date, record) ->
+            if (YearMonth.from(date) == month) {
+                when {
+                    record.isComplete -> complete++
+                    record.bedTime != null || record.phoneDownTime != null -> partial++
+                }
+            }
+        }
+        complete to partial
+    }
+    val summary = when {
+        completeCount == 0 && partialCount == 0 -> "这个月还没有打卡记录"
+        partialCount == 0 -> "完整打卡 $completeCount 天"
+        completeCount == 0 -> "部分打卡 $partialCount 天"
+        else -> "完整 $completeCount 天 · 部分 $partialCount 天"
+    }
 
     GlassCard(
         backdrop = backdrop,
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        refractionHeight = 6.dp,
-        refractionAmount = 10.dp,
-        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+        refractionHeight = 8.dp,
+        refractionAmount = 12.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(84.dp)) {
+            MonthNavButton(
+                icon = Icons.Rounded.ChevronLeft,
+                contentDescription = "上个月",
+                enabled = month > earliestMonth,
+                onClick = { onMonthChange(month.minusMonths(1)) },
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    text = "${date.monthValue}月${date.dayOfMonth}日",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = "${month.year}年${month.monthValue}月",
+                    style = MaterialTheme.typography.titleLarge,
                     color = palette.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = when {
-                        isToday -> "今天 · ${DateLabels.weekday(date)}"
-                        isYesterday -> "昨天 · ${DateLabels.weekday(date)}"
-                        else -> DateLabels.weekday(date)
-                    },
+                    text = summary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isToday) palette.primary else palette.textSecondary,
-                    maxLines = 1,
+                    color = palette.textSecondary,
                 )
             }
-            Column(Modifier.weight(1f).padding(start = 2.dp)) {
-                TimeLine(label = "上床", time = record?.bedTime?.let { SleepDay.formatClock(it) })
-                Spacer(Modifier.height(5.dp))
-                TimeLine(label = "放下", time = record?.phoneDownTime?.let { SleepDay.formatClock(it) })
+            MonthNavButton(
+                icon = Icons.Rounded.ChevronRight,
+                contentDescription = "下个月",
+                enabled = month < currentMonth,
+                onClick = { onMonthChange(month.plusMonths(1)) },
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth()) {
+            listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { index, label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (index >= 5) palette.primary.copy(alpha = 0.85f) else palette.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            StatusChip(complete = complete, partial = hasAny)
+        }
+        Spacer(Modifier.height(8.dp))
+        AnimatedContent(
+            targetState = month,
+            transitionSpec = {
+                if (targetState > initialState) {
+                    (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(260))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 3 } + fadeOut(tween(180)))
+                } else {
+                    (slideInHorizontally(tween(260)) { -it / 3 } + fadeIn(tween(260))) togetherWith
+                        (slideOutHorizontally(tween(180)) { it / 3 } + fadeOut(tween(180)))
+                }
+            },
+            label = "calendar_month",
+        ) { targetMonth ->
+            CalendarGrid(
+                month = targetMonth,
+                today = today,
+                byDay = byDay,
+                onDayClick = onDayClick,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        CalendarLegend()
+        if (month != currentMonth) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(palette.primary.copy(alpha = 0.14f))
+                    .clickable { onMonthChange(currentMonth) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "回到本月",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun TimeLine(label: String, time: String?) {
+private fun MonthNavButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalGoodnightPalette.current
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(palette.surfaceVariant.copy(alpha = if (enabled) 0.75f else 0.35f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun CalendarGrid(
+    month: YearMonth,
+    today: LocalDate,
+    byDay: Map<LocalDate, SleepRecordEntity>,
+    onDayClick: (LocalDate) -> Unit,
+) {
+    val leading = month.atDay(1).dayOfWeek.value - 1
+    val daysInMonth = month.lengthOfMonth()
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (row in 0 until 6) {
+            Row(Modifier.fillMaxWidth()) {
+                for (column in 0 until 7) {
+                    val dayNumber = row * 7 + column - leading + 1
+                    val date = if (dayNumber in 1..daysInMonth) month.atDay(dayNumber) else null
+                    Box(
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (date != null) {
+                            DayCell(
+                                date = date,
+                                today = today,
+                                record = byDay[date],
+                                onClick = { onDayClick(date) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayCell(
+    date: LocalDate,
+    today: LocalDate,
+    record: SleepRecordEntity?,
+    onClick: () -> Unit,
+) {
+    val palette = LocalGoodnightPalette.current
+    val isToday = date == today
+    val isFuture = date.isAfter(today)
+    val complete = record?.isComplete == true
+    val partial = !complete && (record?.bedTime != null || record?.phoneDownTime != null)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "calendar_day_press",
+    )
+    val circleColor by animateColorAsState(
+        targetValue = when {
+            complete -> palette.primary
+            partial -> palette.primary.copy(alpha = 0.16f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(220),
+        label = "calendar_day_fill",
+    )
+    val textColor = when {
+        complete -> palette.onPrimary
+        isFuture -> palette.textSecondary.copy(alpha = 0.35f)
+        partial -> palette.textPrimary
+        isToday -> palette.primary
+        else -> palette.textSecondary
+    }
+    val statusLabel = when {
+        complete -> "完整打卡"
+        partial -> "部分打卡"
+        isFuture -> "未到"
+        else -> "未打卡"
+    }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(if (isToday) Modifier.border(1.5.dp, palette.primary, CircleShape) else Modifier)
+            .clip(CircleShape)
+            .semantics { contentDescription = "${DateLabels.monthDay(date)}，$statusLabel" }
+            .then(
+                if (isFuture) {
+                    Modifier
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                }
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(circleColor)
+                .then(
+                    if (partial && !isFuture) {
+                        Modifier.border(1.dp, palette.primary.copy(alpha = 0.5f), CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = textColor,
+                fontWeight = if (complete || partial || isToday) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarLegend() {
+    val palette = LocalGoodnightPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LegendDot(fill = palette.primary, border = null, label = "完整")
+        Spacer(Modifier.width(14.dp))
+        LegendDot(fill = palette.primary.copy(alpha = 0.16f), border = palette.primary.copy(alpha = 0.5f), label = "部分")
+        Spacer(Modifier.width(14.dp))
+        LegendDot(fill = Color.Transparent, border = palette.outline, label = "未打卡")
+        Spacer(Modifier.width(14.dp))
+        LegendDot(fill = Color.Transparent, border = palette.primary, borderWidth = 1.5.dp, label = "今天")
+    }
+}
+
+@Composable
+private fun LegendDot(
+    fill: Color,
+    border: Color?,
+    label: String,
+    borderWidth: androidx.compose.ui.unit.Dp = 1.dp,
+) {
     val palette = LocalGoodnightPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.textSecondary,
-            modifier = Modifier.width(30.dp),
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(fill)
+                .then(if (border != null) Modifier.border(borderWidth, border, CircleShape) else Modifier),
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            text = time ?: "—",
-            style = MaterialTheme.typography.titleSmall,
-            color = if (time != null) palette.textPrimary else palette.textSecondary.copy(alpha = 0.7f),
-            fontWeight = if (time != null) FontWeight.SemiBold else FontWeight.Normal,
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary,
         )
     }
 }
@@ -255,8 +488,8 @@ private fun TimeLine(label: String, time: String?) {
 private fun StatusChip(complete: Boolean, partial: Boolean) {
     val palette = LocalGoodnightPalette.current
     val label: String
-    val background: androidx.compose.ui.graphics.Color
-    val foreground: androidx.compose.ui.graphics.Color
+    val background: Color
+    val foreground: Color
     when {
         complete -> {
             label = "完整"
@@ -292,6 +525,7 @@ private fun StatusChip(complete: Boolean, partial: Boolean) {
 @Composable
 private fun RecordEditDialog(
     day: LocalDate,
+    today: LocalDate,
     initialBed: LocalTime?,
     initialPhone: LocalTime?,
     defaultBed: LocalTime,
@@ -307,6 +541,8 @@ private fun RecordEditDialog(
     var confirmDelete by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(30.dp)
     val hadRecord = initialBed != null || initialPhone != null
+    val hasAny = bed != null || phone != null
+    val complete = bed != null && phone != null
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -316,9 +552,27 @@ private fun RecordEditDialog(
             modifier = Modifier.fillMaxWidth().border(1.dp, palette.glassBorder, shape),
         ) {
             Column(Modifier.padding(24.dp)) {
-                Text("编辑记录", style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
-                Spacer(Modifier.height(2.dp))
-                Text(DateLabels.full(day), style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = DateLabels.full(day),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = palette.textPrimary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = when (day) {
+                                today -> "今天的打卡记录"
+                                today.minusDays(1) -> "昨天的打卡记录"
+                                else -> "当天的打卡记录"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    StatusChip(complete = complete, partial = hasAny)
+                }
                 Spacer(Modifier.height(18.dp))
                 EditTimeRow(
                     label = "上床时间",
@@ -335,9 +589,9 @@ private fun RecordEditDialog(
                     onClick = { picker = ReminderType.PHONE_DOWN },
                     onClear = { phone = null },
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "补录或修改后，会自动重新计算连续天数与本周统计。",
+                    text = "点击时间即可修改或补录，保存后会自动重新计算连续天数与本周统计。",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )
@@ -365,7 +619,7 @@ private fun RecordEditDialog(
                     Spacer(Modifier.width(6.dp))
                     Button(
                         onClick = { onSave(bed, phone) },
-                        enabled = bed != null || phone != null,
+                        enabled = hasAny,
                         shape = RoundedCornerShape(percent = 50),
                     ) {
                         Text("保存")
@@ -429,28 +683,46 @@ private fun EditTimeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(palette.surfaceVariant.copy(alpha = 0.75f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = palette.primary, modifier = Modifier.size(20.dp))
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(palette.primary.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = palette.primary, modifier = Modifier.size(20.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = time?.let { SleepDay.formatClock(it.hour, it.minute) } ?: "未记录",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (time != null) palette.textPrimary else palette.textSecondary,
-            )
+            Spacer(Modifier.height(2.dp))
+            if (time != null) {
+                Text(
+                    text = SleepDay.formatClock(time.hour, time.minute),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Text(
+                    text = "未记录",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textSecondary.copy(alpha = 0.75f),
+                )
+            }
         }
         if (time != null) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
+                    .background(palette.surface.copy(alpha = 0.85f))
                     .clickable(onClick = onClear),
                 contentAlignment = Alignment.Center,
             ) {

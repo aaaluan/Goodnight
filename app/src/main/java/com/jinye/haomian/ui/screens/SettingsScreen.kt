@@ -3,6 +3,8 @@ package com.jinye.haomian.ui.screens
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -35,13 +37,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,7 +81,6 @@ import com.jinye.haomian.reminders.NotificationHelper
 import com.jinye.haomian.reminders.ReminderType
 import com.jinye.haomian.ui.AppViewModel
 import com.jinye.haomian.ui.components.GlassCard
-import com.jinye.haomian.ui.components.TimePickerDialog
 import com.jinye.haomian.ui.theme.LocalGoodnightPalette
 import com.kyant.backdrop.Backdrop
 
@@ -137,7 +140,6 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
         }
     }
 
-    var timeDialog by remember { mutableStateOf<ReminderType?>(null) }
     var clearConfirmStep by remember { mutableIntStateOf(0) }
 
     Column(
@@ -154,33 +156,6 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
         )
-
-        SectionTitle("计划时间")
-        GlassCard(
-            backdrop = backdrop,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
-        ) {
-            TimeSettingRow(
-                icon = Icons.Outlined.Bedtime,
-                title = "上床时间",
-                time = SleepDay.formatClock(settings.bedHour, settings.bedMinute),
-                onClick = { timeDialog = ReminderType.BED },
-            )
-            HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
-            TimeSettingRow(
-                icon = Icons.Outlined.PhoneAndroid,
-                title = "放下手机时间",
-                time = SleepDay.formatClock(settings.phoneHour, settings.phoneMinute),
-                onClick = { timeDialog = ReminderType.PHONE_DOWN },
-            )
-            Text(
-                text = "修改后会自动重新安排对应的提醒时间。",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
-            )
-        }
 
         SectionTitle("睡前提醒")
         GlassCard(
@@ -211,7 +186,7 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             )
             Column(Modifier.padding(top = 4.dp, bottom = 12.dp)) {
                 Text(
-                    text = "完成当天对应打卡后，当天不再发送该提醒，第二天自动恢复；关闭开关会立即取消对应提醒。",
+                    text = "提醒时间跟随首页「今日计划」中的时间，在首页轻点时间即可修改；完成当天对应打卡后，当天不再发送该提醒，第二天自动恢复。",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )
@@ -372,6 +347,51 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
                 }
             }
             HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RowIconBadge(Icons.Outlined.Person, tint = palette.primary, background = palette.primary.copy(alpha = 0.15f))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("作者", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                    Spacer(Modifier.height(2.dp))
+                    Text("GitHub：$AuthorGitHub", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                }
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("wechat", WeChatId))
+                        onMessage("微信号已复制：$WeChatId")
+                    }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RowIconBadge(Icons.Outlined.Chat, tint = palette.success, background = palette.success.copy(alpha = 0.15f))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("联系方式", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                    Spacer(Modifier.height(2.dp))
+                    Text("微信：$WeChatId", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                }
+                Spacer(Modifier.width(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("复制", style = MaterialTheme.typography.labelLarge, color = palette.primary)
+                }
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
             Text(
                 text = "所有数据只保存在这台手机上，不需要账号，也不联网。凌晨 04:00 之前的打卡会记入前一天。",
                 style = MaterialTheme.typography.bodySmall,
@@ -381,22 +401,6 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
         }
 
         Spacer(Modifier.height(24.dp))
-    }
-
-    val activeTimeDialog = timeDialog
-    if (activeTimeDialog != null) {
-        val isBed = activeTimeDialog == ReminderType.BED
-        TimePickerDialog(
-            title = if (isBed) "上床时间" else "放下手机时间",
-            initialHour = if (isBed) settings.bedHour else settings.phoneHour,
-            initialMinute = if (isBed) settings.bedMinute else settings.phoneMinute,
-            onDismiss = { timeDialog = null },
-            onConfirm = { hour, minute ->
-                if (isBed) vm.setBedTime(hour, minute) else vm.setPhoneTime(hour, minute)
-                timeDialog = null
-                onMessage(if (isBed) "上床时间已更新，提醒已重新安排" else "放下手机时间已更新，提醒已重新安排")
-            },
-        )
     }
 
     if (clearConfirmStep == 1) {
@@ -464,36 +468,6 @@ private fun RowIconBadge(icon: ImageVector, tint: Color, background: Color) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
-    }
-}
-
-@Composable
-private fun TimeSettingRow(icon: ImageVector, title: String, time: String, onClick: () -> Unit) {
-    val palette = LocalGoodnightPalette.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RowIconBadge(icon, tint = palette.primary, background = palette.primary.copy(alpha = 0.15f))
-        Spacer(Modifier.width(14.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = palette.textPrimary,
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(percent = 50))
-                .background(palette.primary.copy(alpha = 0.16f))
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-        ) {
-            Text(time, style = MaterialTheme.typography.titleMedium, color = palette.primary)
-        }
     }
 }
 
@@ -626,6 +600,9 @@ private fun openAppDetailsSettings(context: Context) {
         )
     }
 }
+
+private const val WeChatId = "z2172438863"
+private const val AuthorGitHub = "aaaluan"
 
 private fun themeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.SYSTEM -> "跟随系统"

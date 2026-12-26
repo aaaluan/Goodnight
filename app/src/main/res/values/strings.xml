@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">今夜好眠</string>
+    <string name="channel_bed_name">上床提醒</string>
+    <string name="channel_bed_desc">到了计划上床时间，提醒你早点休息</string>
+    <string name="channel_phone_name">放下手机提醒</string>
+    <string name="channel_phone_desc">到了计划放下手机的时间，提醒你和手机说晚安</string>
+    <string name="notify_bed_text">该准备上床啦，今晚早点休息。</string>
+    <string name="notify_phone_text">放下手机吧，给自己一个安静的夜晚。</string>
+</resources>

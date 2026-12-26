@@ -17,19 +17,24 @@ E:\Goodnight
 │   ├── GoodnightApp.kt              Application：创建通知渠道、初始化容器、恢复提醒
 │   ├── MainActivity.kt              单 Activity，edge-to-edge，装载 Compose；监听时间/时区变化，回到前台重排提醒
 │   ├── data
-│   │   ├── AppContainer.kt          依赖容器（Room / DataStore / 调度器）
+│   │   ├── AppContainer.kt          依赖容器（Room / DataStore / 调度器 / 提醒媒体存储）
 │   │   ├── SleepRepository.kt       打卡、修改、补录、删除（Mutex 串行化，防重复）
 │   │   ├── db\                      Room：SleepRecordEntity / SleepRecordDao / AppDatabase
-│   │   └── prefs\                   DataStore：计划时间、提醒开关、主题、首次使用日
+│   │   └── prefs\                   DataStore：计划时间、提醒开关、提醒内容（文字/音频/视频）、权限开关、主题、首次使用日
 │   ├── domain
 │   │   ├── SleepDay.kt              04:00 睡眠日分界、日期/时间格式化
 │   │   ├── StreakCalculator.kt      连续打卡天数
 │   │   └── StatsCalculator.kt       每周统计（跨午夜归一化、平均、间隔）
 │   ├── reminders
-│   │   ├── ReminderType.kt          上床提醒 / 放下手机提醒 的频道、请求码、文案
-│   │   ├── NotificationHelper.kt    通知渠道、权限判断、发送通知
-│   │   ├── ReminderScheduler.kt     AlarmManager 调度、取消、按睡眠日去重、跳过已完成打卡、次日自动恢复
-│   │   ├── ReminderReceiver.kt      到点广播：校验 → 通知 → 安排下一次
+│   │   ├── ReminderType.kt          上床提醒 / 放下手机提醒 的频道、请求码、文案；自定义文字留空时回落默认文案
+│   │   ├── ReminderMediaStore.kt    导入音频 / 视频到应用私有目录 files/reminder_media、删除旧文件
+│   │   ├── NotificationHelper.kt    通知渠道、权限判断、发送通知（可静默 / 可带全屏 Intent）
+│   │   ├── ReminderScheduler.kt     AlarmManager 调度、取消、按睡眠日去重、跳过已完成打卡、贪睡、后台开关
+│   │   ├── ReminderAlert.kt         到点决策：锁屏 → 全屏灵动岛通知；解锁 → 悬浮灵动岛；不可用 → 普通通知
+│   │   ├── ReminderOverlayService.kt 前台服务 + 悬浮窗：在屏幕顶部显示灵动岛卡片（ComposeView + WindowManager）
+│   │   ├── ReminderIslandActivity.kt 锁屏全屏 / 预览用的透明 Activity，承载同一张灵动岛卡片
+│   │   ├── ReminderActions.kt       灵动岛动作：打卡 / 10 分钟后再提醒 / 关闭
+│   │   ├── ReminderReceiver.kt      到点广播：校验 → 弹出提醒 → 安排下一次
 │   │   └── BootReceiver.kt          开机 / 更新时间 / 时区变化后恢复提醒
 │   └── ui
 │       ├── AppViewModel.kt          单一状态源（today / records / settings / streak / weeklyStats）
@@ -37,6 +42,7 @@ E:\Goodnight
 │       ├── Destination.kt           底部导航路由
 │       ├── theme\                   配色（暖白/米色/浅咖/夜间深色）、字体、圆角、动态渐变背景
 │       ├── components\              GlassCard、glassSurface、TimePickerDialog
+│       ├── reminder\                ReminderIsland（灵动岛卡片：折叠胶囊 → 展开卡片、视频 / 音频播放、按钮）
 │       └── screens\                 HomeScreen / HistoryScreen / StatsScreen / SettingsScreen
 ├── app\src\test\java\...            单元测试：SleepDayTest / StreakCalculatorTest / StatsCalculatorTest
 ├── app\src\debug\AndroidManifest.xml 仅 debug 生效：临时导出提醒/开机接收器便于 adb 测试（release 不受影响）
@@ -60,46 +66,67 @@ E:\Goodnight
 - 修改后立即保存到 DataStore，并自动取消旧闹钟、按新时间重排对应提醒。
 
 ### 3. 两个完全独立的本地提醒
-- 两个通知渠道：`上床提醒`（「该准备上床啦，今晚早点休息。」）与 `放下手机提醒`（「放下手机吧，给自己一个安静的夜晚。」），互不影响。
+- 两个通知渠道：`上床提醒`（默认文案「该准备上床啦，今晚早点休息。」）与 `放下手机提醒`（默认文案「放下手机吧，给自己一个安静的夜晚。」），互不影响。
 - 独立开关；关闭开关立即取消对应 PendingIntent 闹钟；打开时若没有通知权限会先引导授权。
-- 调度使用 `AlarmManager.setExactAndAllowWhileIdle`（已允许「闹钟和提醒」时）否则降级 `setAndAllowWhileIdle`，不依赖 App 内定时器；进程被杀、设备重启后由 `BootReceiver`（BOOT_COMPLETED / MY_PACKAGE_REPLACED / TIME_SET / TIMEZONE_CHANGED）与应用启动时恢复。
-- 每个闹钟的 PendingIntent 都携带它所属的睡眠日（`reminder_day`）。到点时 `ReminderReceiver` 按该睡眠日校验：若对应打卡已完成，或这一天的该提醒已经发过，则跳过通知；随后总是按当前时间安排下一次闹钟——「当天已完成 → 自动跳到明天」，「第二天自动恢复」。即使手机时间被大幅调整导致旧闹钟延迟触发，去重与下一次排期也不会错位。
-- 打卡成功后会自动撤掉当天对应类型的已发通知，并重排该提醒（顺延到明天）。
-- 设置页「权限与后台」集中管理：通知权限、闹钟和提醒（精确闹钟）、后台运行（忽略电池优化），并给出 ColorOS 自启动建议；从系统设置返回时通过 ON_RESUME 自动刷新状态并重排两个闹钟（刚开启的精确闹钟权限立即生效）。
+- 调度使用 `AlarmManager.setExactAndAllowWhileIdle`（已允许「闹钟和提醒」且应用内「闹钟和提醒」开关打开时）否则降级 `setAndAllowWhileIdle`，不依赖 App 内定时器；进程被杀、设备重启后由 `BootReceiver`（BOOT_COMPLETED / MY_PACKAGE_REPLACED / TIME_SET / TIMEZONE_CHANGED）与应用启动时恢复。
+- 每个闹钟的 PendingIntent 都携带它所属的睡眠日（`reminder_day`）。到点时 `ReminderReceiver` 按该睡眠日校验：若对应打卡已完成，或这一天的该提醒已经发过，则跳过；随后总是按当前时间安排下一次闹钟——「当天已完成 → 自动跳到明天」，「第二天自动恢复」。即使手机时间被大幅调整导致旧闹钟延迟触发，去重与下一次排期也不会错位。
+- 打卡成功后会自动撤掉当天对应类型的已发通知和正在显示的灵动岛，并重排该提醒（顺延到明天）。
 
-### 4. 历史记录（日历）
+### 4. 自定义提醒内容（文字 / 音频 / 视频）
+- 设置页「睡前提醒」每项下方有「自定义内容」入口，可为上床提醒、放下手机提醒分别设置：
+  - **提示文字**：最多 60 字；留空时使用默认文案。规则：不添加音频和视频时只提示文字；文字也没填时提示默认内容（默认文案）。
+  - **提示音频**：通过系统文件选择器（SAF）选择音频，导入到应用私有目录 `files/reminder_media/`，到点循环播放，卡片上显示「正在播放：文件名」声波徽标。
+  - **提示视频**：选择视频导入后显示在灵动岛卡片中循环播放（TextureView + MediaPlayer 居中裁切铺满圆角卡片）；同时设置了音频时视频静音，只设置视频时播放视频原声。
+- 对话框底部「预览灵动岛」可立即弹出同一张灵动岛卡片预览效果（不写打卡记录、不排闹钟）。
+- 保存时写入 DataStore，并自动删除被替换或移除的旧媒体文件；更换选择时未保存的草稿文件也会被清理。清除本地数据时一并删除全部媒体文件。
+- 无音频 / 视频时灵动岛只显示文字（自定义文字，或留空时的默认文案），不播放任何提示音。
+
+### 5. 灵动岛悬浮提醒与锁屏全屏提醒
+- **灵动岛卡片**（`ReminderIsland`）：从屏幕顶部居中以「折叠胶囊 → 弹簧展开卡片」的动画出现，深色玻璃质感（纵向渐变 + 径向高光 + 白色高光描边 + 大圆角）；卡片自上而下为：图标徽章 + 提醒标题 + 「每天 22:30 · 灵动岛提醒」+ 关闭按钮、可选视频、提示文字、可选声波徽标、「我已上床 / 我放下手机了」主按钮、「10 分钟后再提醒」。
+- **解锁状态**：到点后由前台服务 `ReminderOverlayService`（`foregroundServiceType=mediaPlayback`）通过 `WindowManager` 添加 `TYPE_APPLICATION_OVERLAY` 悬浮窗（`FLAG_NOT_FOCUSABLE`、`FLAG_LAYOUT_IN_SCREEN`、适配刘海短边），显示在其他应用和桌面之上；前台服务通知保持静默，不会出现重复的通知横幅。需要「显示在其他应用上层」权限且应用内「灵动岛悬浮提醒」开关打开；不可用时回落到高优先级通知（带系统提示音）。
+- **锁屏状态**：到点后发送带 `fullScreenIntent` 的通知（走无声高优先级渠道「锁屏灵动岛提醒」，不带静默标志，避免 Android 15 抑制全屏 Intent，也不会与自定义音视频重叠），`ReminderIslandActivity`（透明、显示在锁屏之上并点亮屏幕）弹出同一张灵动岛卡片；需要「全屏通知」权限且应用内「锁屏全屏提醒」开关打开，关闭时锁屏只显示普通高优先级通知。只要锁屏正在显示（含滑动锁），都走全屏灵动岛而不是被 Keyguard 遮住的悬浮窗。
+- 卡片交互：主按钮 → 写入对应打卡并撤销灵动岛与通知、顺延闹钟；「10 分钟后再提醒」→ 10 分钟后再次触发（贪睡状态持久化，进程被杀或重启后仍保留）；右上角 × → 关闭卡片与通知，不打卡、不贪睡。
+- 悬浮窗内的 Compose 自带 `LifecycleOwner / SavedStateRegistryOwner / ViewModelStoreOwner`（`SavedStateRegistryController.performAttach()` + `performRestore(null)` 后才能进入 CREATED 状态），服务停止或卡片动作完成后立即移除窗口并释放音频 / 视频播放器。
+
+### 6. 历史记录（日历）
 - 以月历形式展示，周一为一周起始，顶部显示月份与本月摘要（如「完整 1 天 · 部分 1 天」或「这个月还没有打卡记录」）。
 - 月份可通过左右箭头切换（切换带滑动淡入动画，范围从首次使用/最早记录所在月份到当前月份），浏览历史月份时底部出现「回到本月」快捷按钮。
 - 日期状态：完整打卡为实心圆、部分打卡为浅色描边圆、未打卡为普通数字、未来日期淡显不可点、今天带圆环；底部有图例说明。
 - 轻点任意过去或今天的日期，以弹窗展示当天详情：日期与周几、状态标签（完整 / 部分 / 未打卡）、上床时间和放下手机时间；点击时间即可修改或补录（只填一项即记为部分完成）、清除某一项或删除整条记录（删除有二次确认）。修改后立即重算连续天数与本周统计，并重排提醒。
 
-### 5. 连续打卡
+### 7. 连续打卡
 - 两项都完成才算完整一天；同一天只计一次；只完成一项不算完整；中断后从最近连续段重新计算。
 - 非惩罚式：如果今天还没完成，连续天数按「截至昨天」计算，今天完成两次打卡后自动延续。
 - 任何历史修改 / 补录 / 删除都会基于 Room 的 Flow 实时重新计算。
 
-### 6. 每周统计
+### 8. 每周统计
 - 周一为一周起点，只统计本周一至今天。
 - 周历条：一～日圆点显示完整（对勾）/ 部分（浅色圆 + 圆点）/ 未打卡 / 未来（淡显），今天有描边。
 - 四张统计卡片：本周完整打卡天数、平均上床时间、平均放下手机时间、上床到放下手机的平均间隔。
 - 时间平均做了跨午夜归一化：小于 12:00 的时间先加 24 小时（如 00:10 → 1450），因此 22:30 与 00:30 的平均是 23:30，而不是 11:30。
 - 简单柱状图展示周一至周日每天「上床 → 放下手机」的间隔分钟数（无数据的日子显示短横线）。
 
-### 7. 设置页与底部导航
+### 9. 设置页与底部导航
 - 底部导航为居中的 iOS 风格液态玻璃悬浮胶囊：四个入口（首页 / 历史 / 统计 / 设置）均为图标 + 文字，选中项有独立的胶囊高亮滑片（弹簧动画在各项间滑动）、图标弹跳放大与配色过渡，胶囊带模糊、折射与柔和阴影。
-- 睡前提醒独立开关，并展示对应文案与时间（备注说明提醒时间跟随首页「今日计划」）。
-- 通知权限、闹钟和提醒、后台运行三项权限入口与实时状态。
+- 睡前提醒：每项为「开关 + 当前时间与提示文案（自定义文字或默认文案）+ 红字警告（通知 / 后台被关闭时提醒）+ 自定义内容入口（显示文字摘要与音频 / 视频标记）」，备注说明提醒时间跟随首页「今日计划」。
+- 「权限与后台」五个开关都支持在应用内直接开启和关闭，关闭立即生效、打开缺少系统权限时自动引导授权，从系统设置返回（ON_RESUME）自动刷新系统权限状态：
+  - 通知权限（总开关）：关闭后到点不弹灵动岛也不发通知（闹钟保留），提示「已关闭提醒通知，不再弹出任何提醒」；打开时若无通知权限则请求授权或跳系统设置。
+  - 灵动岛悬浮提醒：关闭后提醒只用通知；打开时若缺少「显示在其他应用上层」则跳转系统授权页。
+  - 锁屏全屏提醒：关闭后锁屏只显示普通通知；打开时若缺少「全屏通知」则跳转系统授权页。
+  - 闹钟和提醒：关闭后立即改用非精确闹钟（可能延迟几分钟到 1 小时）；打开时若未允许则跳转系统「闹钟和提醒」页。
+  - 后台运行：打开时若未忽略电池优化则弹出系统「要允许应用一直在后台运行吗？」弹窗；关闭后立即取消全部闹钟、贪睡失效，到点不会弹出提醒。
+  - 底部注明 OPPO / ColorOS「自启动」「悬浮窗」「应用耗电管理」建议。
 - 主题切换：跟随系统 / 浅色 / 深色（暖白米色浅咖 / 柔和深色夜间主题）；首页右上角月亮按钮可一键在浅色与深色之间直接切换，与设置页双向同步。
-- 清除本地数据：两次确认弹窗后清空 Room、DataStore、已发提醒状态与所有闹钟。
+- 清除本地数据：两次确认弹窗后清空 Room、DataStore、已发提醒与贪睡状态、自定义提醒音视频文件与所有闹钟。
 - 关于：应用名与版本号（来自 BuildConfig）、作者（GitHub：aaaluan）、联系方式（微信：z2172438863，轻点整行即可复制微信号并弹出提示）。
 
-### 8. 跨午夜与时区
+### 10. 跨午夜与时区
 - 统一由 `SleepDay` 处理：`of(epochMillis, zone)` 将 00:00–03:59 归入前一天；`instantFor(day, time, zone)` 把 04:00 之前的时间落到次日凌晨；历史编辑、补录、统计、提醒全部复用同一套换算。
 - 提醒时间使用 `ZonedDateTime` 计算，夏令时 / 时区变化由系统时区数据库处理；`TIME_SET` / `TIMEZONE_CHANGED` 广播触发后台重排；前台运行时 `MainActivity` 动态监听 `TIME_CHANGED` / `TIMEZONE_CHANGED` / `DATE_CHANGED`，手动改时间后首页睡眠日立即刷新，不必等下一分钟。
 
-### 9. 数据与隐私
-- 所有数据仅保存在本机（Room 数据库 `goodnight.db` + DataStore `user_settings`），无账号、无登录、无服务器、无广告、无第三方统计 SDK。
-- 权限仅 4 项：`POST_NOTIFICATIONS`（通知）、`SCHEDULE_EXACT_ALARM`（准点提醒）、`RECEIVE_BOOT_COMPLETED`（重启恢复提醒）、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（后台稳定）。
+### 11. 数据与隐私
+- 所有数据仅保存在本机（Room 数据库 `goodnight.db` + DataStore `user_settings` + 自定义提醒音视频 `files/reminder_media/`），无账号、无登录、无服务器、无广告、无第三方统计 SDK。
+- 权限共 8 项：`POST_NOTIFICATIONS`（通知）、`SCHEDULE_EXACT_ALARM`（准点提醒）、`RECEIVE_BOOT_COMPLETED`（重启恢复提醒）、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（后台稳定）、`SYSTEM_ALERT_WINDOW`（灵动岛悬浮窗）、`USE_FULL_SCREEN_INTENT`（锁屏全屏提醒）、`FOREGROUND_SERVICE` 与 `FOREGROUND_SERVICE_MEDIA_PLAYBACK`（灵动岛前台播放音视频）。
 
 ## 构建方式
 
@@ -117,8 +144,8 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 单元测试：`gradle :app:testDebugUnitTest`（报告在 `app\build\reports\tests\testDebugUnitTest\`）。
 
 产物：
-- `app\build\outputs\apk\debug\app-debug.apk`（约 21 MB，含 debug 签名与测试用导出接收器）
-- `app\build\outputs\apk\release\app-release.apk`（约 1.5 MB，已用 `keystore\goodnight-release.jks` 签名并通过 R8 压缩/资源裁剪，`apksigner verify` 通过 v2 签名校验）
+- `app\build\outputs\apk\debug\app-debug.apk`（约 22 MB，含 debug 签名与测试用导出接收器）
+- `app\build\outputs\apk\release\app-release.apk`（约 1.7 MB，已用 `keystore\goodnight-release.jks` 签名并通过 R8 压缩/资源裁剪，`apksigner verify` 通过 v2 签名校验）
 
 > 发布签名口令保存在 `keystore.properties` 中；若要对外分发，请换成你自己的 keystore 并妥善保管。
 >
@@ -177,14 +204,34 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 | 底部悬浮胶囊导航：居中胶囊悬浮于底部，选中项高亮滑片随 首页 / 历史 / 统计 / 设置 切换滑动并同步颜色与图标，点击各项页面切换正常；深色模式下胶囊显示正常 | 通过 |
 | 设置页：已移除「计划时间」卡片，首屏直接为「睡前提醒」并注明提醒时间跟随首页「今日计划」；关于卡片显示作者「GitHub：aaaluan」与联系方式「微信：z2172438863」，点击联系方式复制成功并提示「微信号已复制：z2172438863」 | 通过 |
 | Release 包新功能复测：全新安装后历史页日历显示正常，点击 26 日弹窗补录上床 22:30 → 保存后日历显示部分样式与「部分打卡 1 天」；设置页关于显示作者 / 联系方式，悬浮胶囊导航切换正常 | 通过 |
+| 设置页「自定义内容」对话框（上床提醒）：输入文字「Time」（计数 4/60）、通过系统文件选择器导入音频 night.wav 与视频 night.mp4（文件行显示文件名与「更换 / 移除」、可单独移除），提示文案「不添加音频和视频时只提示文字，文字留空时使用默认文案」；保存后摘要「文字「Time」· 音频 · 视频」，媒体文件复制到 `files/reminder_media/` | 通过 |
+| 对话框「预览灵动岛」→ 透明页顶部弹出灵动岛卡片（视频循环播放且静音、音频循环、文字「Time」、按钮「结束预览」），点击后关闭 | 通过 |
+| 到点广播（上床提醒，解锁，应用在前台，自定义文字 + 音频 + 视频）→ 灵动岛卡片悬浮在应用之上：视频循环播放、文字「Time」、主按钮「我已上床」、「10 分钟后再提醒」、×；前台服务为 `mediaPlayback` 类型（`isForeground=true types=0x2`），其通知在静默组，无重复通知横幅 | 通过 |
+| 灵动岛悬浮在桌面（按 HOME 后的横屏桌面）之上，无重复通知横幅；点击 × 关闭 → 卡片消失、服务停止、通知清零、不记贪睡 | 通过 |
+| 放下手机提醒（未填文字、无音视频）到点 → 灵动岛只显示默认文案「放下手机吧，给自己一个安静的夜晚。」文字卡片，无声波徽标、无视频、日志无 Ringtone / 播放器记录（不播放提示音） | 通过 |
+| 灵动岛点击「我放下手机了」→ 写入 phoneDownTime，灵动岛与通知撤销，闹钟顺延到次日 22:30 / 22:45 精确闹钟 | 通过 |
+| 灵动岛「10 分钟后再提醒」→ `shared_prefs/reminder_fired_state.xml` 写入贪睡时间，10 分钟后的精确闹钟与下一次唤醒均已重排 | 通过 |
+| 关闭「灵动岛悬浮提醒」后触发提醒 → 回落到高优先级通知横幅（含标题与文案），无悬浮窗服务 | 通过 |
+| 「通知权限」总开关关闭 → 提示「已关闭提醒通知，不再弹出任何提醒」，两个提醒行出现红字警告；此时触发提醒不弹灵动岛、不发任何通知，闹钟保留；重新打开 → 提示「已开启提醒通知」，警告消失 | 通过 |
+| 「灵动岛悬浮提醒」关闭 / 打开 → 提示「已关闭灵动岛悬浮提醒」/「已开启灵动岛悬浮提醒」，副标题与开关状态同步 | 通过 |
+| 「锁屏全屏提醒」关闭 / 打开 → 提示「已关闭锁屏全屏提醒」/「已开启锁屏全屏提醒」，副标题同步为「已关闭，锁屏时只显示普通通知」/「已开启，锁屏时以灵动岛卡片弹出」 | 通过 |
+| 「闹钟和提醒」关闭 → 提示「已关闭准时提醒，提醒可能会延迟几分钟送达」，两个闹钟立即重排为非精确（window=+1h，flags=ALLOW_WHILE_IDLE）；重新打开 → 恢复精确（window=0，exactAllowReason=permission） | 通过 |
+| 「后台运行」打开（未忽略电池优化）→ 提示「请在系统弹窗中允许「今夜好眠」后台运行」并弹出系统弹窗「要允许应用一直在后台运行吗？」→ 允许 → 开关变为「已开启，提醒不会被系统拦截」，`dumpsys deviceidle whitelist` 出现 `com.jinye.haomian` | 通过 |
+| 「后台运行」关闭 → 提示「已暂停后台提醒，到点不会弹出提醒」，两个提醒行红字警告，`dumpsys alarm` 中提醒闹钟立即清零；再打开 → 提示「已开启后台运行」，两个闹钟恢复 | 通过 |
+| 锁屏（PIN 安全锁）到点 → 全屏通知启动 `ReminderIslandActivity` 覆盖在锁屏之上，灵动岛卡片（默认文案、「我放下手机了」、「10 分钟后再提醒」、×）弹出；点击 × → 通知撤销、回到锁屏、不记贪睡 | 通过 |
+| 滑动锁屏（`isKeyguardShowing=true`、`deviceLocked=0`）到点 → 同样由全屏灵动岛弹出（而不是被 Keyguard 遮住的悬浮窗），点击 × 后通知清零 | 通过 |
+| Release 包新功能复测（本轮）：全新安装（R8 压缩、v2 签名）启动与首页渲染正常；设置页显示「自定义内容」行与「权限与后台」五个开关；打开上床提醒自定义内容对话框，默认文案占位与新提示文案正常；点「预览灵动岛」→ 由 `ReminderIslandActivity` 在顶部弹出文字卡片（默认文案、「预览效果 · 每天 22:30」、「结束预览」，未添加音视频时不播放任何提示音）；点「结束预览」回到应用 | 通过 |
 
-测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（`01-home.png` … `144-release-settings-about.png`，未入库）。
+测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，本轮新功能 `01-launch.png` … `61-release-preview.png`，均未入库）。
 
 ## 已知问题与系统权限限制说明
 
 - **真机未验证**：整套实测在 MuMu 模拟器（Android 15 / API 35）上完成，没有 OPPO Reno14 / ColorOS 17 真机。ColorOS 的后台管理比原生 Android 更严格，首次在真机安装后建议按设置页提示，在「应用耗电管理」里允许自启动和后台运行，并保持「闹钟和提醒」「通知权限」开启。
 - **通知权限**（Android 13+ 默认关闭）：未授权期间提醒不会出现。打开提醒开关时会请求授权；若已在系统里永久拒绝，会提示去系统设置开启。
-- **精确闹钟 / 闹钟和提醒**（Android 12+ 新装应用默认不授予）：未允许时自动降级为 `setAndAllowWhileIdle`（系统可能延迟数分钟到 1 小时），设置页会显示红色提示并提供「去开启」。注意：撤销该权限时 Android 会直接停止应用并取消其闹钟，这是系统行为。
+- **精确闹钟 / 闹钟和提醒**（Android 12+ 新装应用默认不授予）：未允许时自动降级为 `setAndAllowWhileIdle`（系统可能延迟数分钟到 1 小时），「闹钟和提醒」开关显示为关闭态、睡前提醒卡片下方有红字提示，打开该开关会跳转系统授权页。注意：撤销该权限时 Android 会直接停止应用并取消其闹钟，这是系统行为。
+- **灵动岛悬浮窗**：需要「显示在其他应用上层」（ColorOS 对应「悬浮窗」）；部分 ColorOS 版本还会拦截后台弹出界面，需在「应用管理 > 今夜好眠 > 权限」中允许「后台弹出界面」。未授权或关闭「灵动岛悬浮提醒」时自动回落到高优先级通知，不会漏提醒。
+- **锁屏全屏提醒**：需要「全屏通知」权限（Android 14+），ColorOS 上还可能受锁屏通知设置影响；未授权或关闭「锁屏全屏提醒」时锁屏只显示普通高优先级通知。锁屏全屏通知走独立的高优先级无声渠道「锁屏灵动岛提醒」（`island_fullscreen`）：Android 15 会对 `setSilent(true)` 的通知抑制全屏 Intent（`FSI suppressed: suppressive group alert behavior`），所以既不带静默标志也不播放通知提示音，锁屏时由灵动岛卡片（含自定义音视频）负责提醒。Keyguard 窗口层级高于 `TYPE_APPLICATION_OVERLAY` 悬浮窗，因此只要锁屏正在显示（包括 `isDeviceLocked=false` 的滑动锁）都走全屏灵动岛，而不是不可见的悬浮窗。
+- **灵动岛前台服务**：`ReminderOverlayService` 以 `mediaPlayback` 类型前台服务运行（通知静默），Android 15+ 对 `mediaPlayback` 前台服务有时长限制（默认约 6 小时），卡片在用户点击按钮 / 关闭或打卡成功后立即停止，正常使用不会触及该限制。
 - **手动改时间 / 时区**：`BOOT_COMPLETED`、`MY_PACKAGE_REPLACED`、`TIME_SET`、`TIMEZONE_CHANGED` 属于 Android 8+ 仍可送达清单接收器的豁免广播，真机会触发 `BootReceiver` 重排。MuMu 模拟器以自身策略拦截了这类清单广播（`dumpsys activity broadcasts` 中可见 `skipped by policy ... blocked by mumu`），所以模拟器上是用 debug 包导出的 `BootReceiver` 显式广播验证重排逻辑；前台界面刷新由 `MainActivity` 的动态接收器完成，不受此限制。
 - **强行停止**：Android 会在用户「强行停止」应用后清空它的全部闹钟并禁止接收广播，直到用户再次打开应用；打开后自动恢复全部提醒。
 - **重启**：`BOOT_COMPLETED` 在开机后首次解锁时送达并重排提醒；若开机后未解锁就到了提醒时间，该次提醒要等解锁后才会弹出。

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
+import com.jinye.haomian.GoodnightApp
 import com.jinye.haomian.data.SleepRepository
 import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.data.prefs.UserSettingsRepository
@@ -34,15 +35,32 @@ class ReminderScheduler(
 
     suspend fun reschedule(type: ReminderType) {
         val settings = settingsRepository.settings.first()
-        if (!isEnabled(type, settings)) {
+        if (!isEnabled(type, settings) || !settings.backgroundEnabled) {
             cancel(type)
             return
         }
+        val exact = settings.exactAlarmEnabled && canScheduleExactAlarms()
+        val now = System.currentTimeMillis()
+        val snoozeDay = firedState.getString(snoozeDayKey(type), null)
+        if (snoozeDay != null) {
+            val snoozeAt = firedState.getLong(snoozeAtKey(type), 0L)
+            if (snoozeAt > now && !isDone(type, snoozeDay)) {
+                val pendingIntent = buildPendingIntent(type, SleepDay.parse(snoozeDay), PendingIntent.FLAG_UPDATE_CURRENT)
+                    ?: return
+                scheduleAlarm(snoozeAt, pendingIntent, exact)
+                return
+            }
+            clearSnooze(type)
+        }
         val zone = ZoneId.systemDefault()
-        val day = nextTriggerDay(type, settings, System.currentTimeMillis(), zone)
+        val day = nextTriggerDay(type, settings, now, zone)
         val triggerAt = SleepDay.instantFor(day, reminderTime(type, settings), zone)
         val pendingIntent = buildPendingIntent(type, day, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        if (canScheduleExactAlarms()) {
+        scheduleAlarm(triggerAt, pendingIntent, exact)
+    }
+
+    private fun scheduleAlarm(triggerAt: Long, pendingIntent: PendingIntent, exact: Boolean) {
+        if (exact) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
@@ -62,6 +80,7 @@ class ReminderScheduler(
 
     fun dismissNotification(type: ReminderType) {
         NotificationManagerCompat.from(appContext).cancel(type.notificationId)
+        ReminderOverlayService.dismissIfShowing(type)
     }
 
     fun clearFiredState() {
@@ -69,7 +88,26 @@ class ReminderScheduler(
     }
 
     /**
-     * Called from [ReminderReceiver] when an alarm fires. Shows the notification unless the
+     * Re-arms the same slot a few minutes later. The fired mark is dropped so the retry still
+     * counts as a fresh reminder, and [reschedule] keeps honoring the pending snooze until then.
+     */
+    suspend fun snooze(type: ReminderType, minutes: Int = 10) {
+        val settings = settingsRepository.settings.first()
+        if (!settings.backgroundEnabled) return
+        val now = System.currentTimeMillis()
+        val day = SleepDay.format(SleepDay.of(now))
+        val until = now + minutes * 60_000L
+        firedState.edit()
+            .putString(snoozeDayKey(type), day)
+            .putLong(snoozeAtKey(type), until)
+            .remove(firedKey(type))
+            .apply()
+        val pendingIntent = buildPendingIntent(type, SleepDay.parse(day), PendingIntent.FLAG_UPDATE_CURRENT) ?: return
+        scheduleAlarm(until, pendingIntent, settings.exactAlarmEnabled && canScheduleExactAlarms())
+    }
+
+    /**
+     * Called from [ReminderReceiver] when an alarm fires. Shows the reminder unless the
      * check-in is already done or this sleep day's reminder has already fired, then schedules
      * the next day's alarm. [slotDay] is the sleep day the alarm was scheduled for, which
      * differs from the current sleep day if the alarm fired late after a clock change.
@@ -79,15 +117,13 @@ class ReminderScheduler(
         val zone = ZoneId.systemDefault()
         val day = slotDay ?: SleepDay.format(SleepDay.of(now, zone))
         val settings = settingsRepository.settings.first()
-        if (isEnabled(type, settings)) {
-            val record = sleepRepository.getByDay(day)
-            val alreadyDone = when (type) {
-                ReminderType.BED -> record?.bedTime != null
-                ReminderType.PHONE_DOWN -> record?.phoneDownTime != null
-            }
-            if (!alreadyDone && firedState.getString(firedKey(type), null) != day) {
-                NotificationHelper.showReminder(appContext, type)
+        clearSnooze(type)
+        if (isEnabled(type, settings) && settings.backgroundEnabled) {
+            if (!isDone(type, day) && firedState.getString(firedKey(type), null) != day) {
                 firedState.edit().putString(firedKey(type), day).apply()
+                if (settings.notificationsEnabled) {
+                    ReminderAlert.launch(appContext as GoodnightApp, type, settings)
+                }
             }
         }
         reschedule(type)
@@ -112,14 +148,18 @@ class ReminderScheduler(
         ReminderType.PHONE_DOWN -> LocalTime.of(settings.phoneHour, settings.phoneMinute)
     }
 
-    private suspend fun isSlotSpent(type: ReminderType, day: LocalDate): Boolean {
-        val key = SleepDay.format(day)
-        if (firedState.getString(firedKey(type), null) == key) return true
-        val record = sleepRepository.getByDay(key) ?: return false
+    private suspend fun isDone(type: ReminderType, day: String): Boolean {
+        val record = sleepRepository.getByDay(day) ?: return false
         return when (type) {
             ReminderType.BED -> record.bedTime != null
             ReminderType.PHONE_DOWN -> record.phoneDownTime != null
         }
+    }
+
+    private suspend fun isSlotSpent(type: ReminderType, day: LocalDate): Boolean {
+        val key = SleepDay.format(day)
+        if (firedState.getString(firedKey(type), null) == key) return true
+        return isDone(type, key)
     }
 
     private fun isEnabled(type: ReminderType, settings: UserSettings): Boolean = when (type) {
@@ -128,6 +168,12 @@ class ReminderScheduler(
     }
 
     private fun firedKey(type: ReminderType): String = "last_fired_${type.extraValue}"
+    private fun snoozeDayKey(type: ReminderType): String = "snooze_day_${type.extraValue}"
+    private fun snoozeAtKey(type: ReminderType): String = "snooze_at_${type.extraValue}"
+
+    private fun clearSnooze(type: ReminderType) {
+        firedState.edit().remove(snoozeDayKey(type)).remove(snoozeAtKey(type)).apply()
+    }
 
     private fun buildPendingIntent(type: ReminderType, day: LocalDate?, flags: Int): PendingIntent? {
         val intent = Intent(appContext, ReminderReceiver::class.java).apply {

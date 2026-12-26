@@ -1,6 +1,7 @@
 package com.jinye.haomian.reminders
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,6 +17,11 @@ import com.jinye.haomian.R
 
 object NotificationHelper {
 
+    // Quiet high-importance channel for notifications that carry a full-screen intent.
+    // A null-sound channel stays heads-up eligible without the "silent" flag, which on
+    // Android 15 suppresses the full-screen intent ("suppressive group alert behavior").
+    const val FULLSCREEN_CHANNEL_ID = "island_fullscreen"
+
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         ReminderType.entries.forEach { type ->
@@ -28,6 +34,16 @@ object NotificationHelper {
             }
             manager.createNotificationChannel(channel)
         }
+        val islandChannel = NotificationChannel(
+            FULLSCREEN_CHANNEL_ID,
+            context.getString(R.string.channel_island_name),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = context.getString(R.string.channel_island_desc)
+            setSound(null, null)
+            enableVibration(false)
+        }
+        manager.createNotificationChannel(islandChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -44,13 +60,41 @@ object NotificationHelper {
         return channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
-    fun showReminder(context: Context, type: ReminderType) {
+    fun showReminder(
+        context: Context,
+        type: ReminderType,
+        text: String,
+        silent: Boolean = false,
+        fullScreen: Boolean = false,
+    ) {
         if (!hasNotificationPermission(context)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = manager.getNotificationChannel(type.channelId)
         if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return
 
-        val message = context.getString(type.messageRes)
+        val notification = buildReminderNotification(
+            context = context,
+            type = type,
+            text = text,
+            silent = silent,
+            ongoing = false,
+            fullScreen = fullScreen,
+        )
+        try {
+            NotificationManagerCompat.from(context).notify(type.notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission was revoked between the check and the call.
+        }
+    }
+
+    fun buildReminderNotification(
+        context: Context,
+        type: ReminderType,
+        text: String,
+        silent: Boolean,
+        ongoing: Boolean,
+        fullScreen: Boolean,
+    ): Notification {
         val contentIntent = PendingIntent.getActivity(
             context,
             type.requestCode,
@@ -59,20 +103,23 @@ object NotificationHelper {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, type.channelId)
+        val builder = NotificationCompat.Builder(
+            context,
+            if (fullScreen) FULLSCREEN_CHANNEL_ID else type.channelId,
+        )
             .setSmallIcon(R.drawable.ic_stat_moon)
-            .setContentTitle(context.getString(R.string.app_name))
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentTitle(type.title(context))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(contentIntent)
-            .setAutoCancel(true)
-            .build()
-        try {
-            NotificationManagerCompat.from(context).notify(type.notificationId, notification)
-        } catch (_: SecurityException) {
-            // Permission was revoked between the check and the call.
+            .setAutoCancel(!ongoing)
+        if (ongoing) builder.setOngoing(true)
+        if (silent && !fullScreen) builder.setSilent(true)
+        if (fullScreen) {
+            builder.setFullScreenIntent(ReminderIslandActivity.alarmPendingIntent(context, type), true)
         }
+        return builder.build()
     }
 }

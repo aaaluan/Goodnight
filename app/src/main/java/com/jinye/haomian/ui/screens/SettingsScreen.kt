@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,18 +40,31 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.outlined.PictureInPicture
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,21 +82,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jinye.haomian.BuildConfig
+import com.jinye.haomian.data.prefs.ReminderContent
 import com.jinye.haomian.data.prefs.ThemeMode
-import com.jinye.haomian.domain.SleepDay
+import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.reminders.NotificationHelper
+import com.jinye.haomian.reminders.ReminderAlert
+import com.jinye.haomian.reminders.ReminderIslandActivity
+import com.jinye.haomian.reminders.ReminderMediaKind
 import com.jinye.haomian.reminders.ReminderType
 import com.jinye.haomian.ui.AppViewModel
 import com.jinye.haomian.ui.components.GlassCard
 import com.jinye.haomian.ui.theme.LocalGoodnightPalette
 import com.kyant.backdrop.Backdrop
+import java.io.File
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> Unit) {
@@ -103,6 +125,8 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
     val notificationGranted = remember(refreshTick) { NotificationHelper.hasNotificationPermission(context) }
     val exactAlarmAllowed = remember(refreshTick) { canScheduleExactAlarms(context) }
     val ignoringBattery = remember(refreshTick) { isIgnoringBatteryOptimizations(context) }
+    val overlayGranted = remember(refreshTick) { Settings.canDrawOverlays(context) }
+    val fullScreenAllowed = remember(refreshTick) { ReminderAlert.canUseFullScreenIntent(context) }
 
     var enableTarget by remember { mutableStateOf<ReminderType?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -121,7 +145,12 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         refreshTick++
-        if (granted) onMessage("通知权限已开启") else onMessage("未获得通知权限，可稍后在系统设置中开启")
+        if (granted) {
+            vm.setNotificationsEnabled(true)
+            onMessage("提醒通知已开启")
+        } else {
+            onMessage("未获得通知权限，可稍后在系统设置中开启")
+        }
     }
 
     fun requestEnable(type: ReminderType) {
@@ -140,7 +169,15 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
         }
     }
 
+    var contentDialogType by remember { mutableStateOf<ReminderType?>(null) }
     var clearConfirmStep by remember { mutableIntStateOf(0) }
+
+    val reminderWarning = when {
+        !settings.notificationsEnabled -> "提醒通知已在「权限与后台」中关闭"
+        !notificationGranted -> "通知权限未开启，提醒不会显示"
+        !settings.backgroundEnabled -> "后台运行已暂停，到点不会弹出提醒"
+        else -> null
+    }
 
     Column(
         modifier = Modifier
@@ -163,26 +200,28 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
         ) {
-            ReminderToggleRow(
+            ReminderSettingItem(
+                type = ReminderType.BED,
                 icon = Icons.Outlined.Notifications,
                 title = "上床提醒",
-                subtitle = "每天 ${SleepDay.formatClock(settings.bedHour, settings.bedMinute)} · 该准备上床啦，今晚早点休息。",
-                checked = settings.bedReminderEnabled,
-                warning = if (settings.bedReminderEnabled && !notificationGranted) "通知权限未开启，提醒不会显示" else null,
+                settings = settings,
+                globalWarning = reminderWarning,
                 onCheckedChange = { checked ->
                     if (checked) requestEnable(ReminderType.BED) else vm.setReminderEnabled(ReminderType.BED, false)
                 },
+                onEditContent = { contentDialogType = ReminderType.BED },
             )
             HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
-            ReminderToggleRow(
+            ReminderSettingItem(
+                type = ReminderType.PHONE_DOWN,
                 icon = Icons.Outlined.PhoneAndroid,
                 title = "放下手机提醒",
-                subtitle = "每天 ${SleepDay.formatClock(settings.phoneHour, settings.phoneMinute)} · 放下手机吧，给自己一个安静的夜晚。",
-                checked = settings.phoneReminderEnabled,
-                warning = if (settings.phoneReminderEnabled && !notificationGranted) "通知权限未开启，提醒不会显示" else null,
+                settings = settings,
+                globalWarning = reminderWarning,
                 onCheckedChange = { checked ->
                     if (checked) requestEnable(ReminderType.PHONE_DOWN) else vm.setReminderEnabled(ReminderType.PHONE_DOWN, false)
                 },
+                onEditContent = { contentDialogType = ReminderType.PHONE_DOWN },
             )
             Column(Modifier.padding(top = 4.dp, bottom = 12.dp)) {
                 Text(
@@ -190,7 +229,9 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )
-                if ((settings.bedReminderEnabled || settings.phoneReminderEnabled) && !exactAlarmAllowed) {
+                if ((settings.bedReminderEnabled || settings.phoneReminderEnabled) &&
+                    settings.notificationsEnabled && settings.exactAlarmEnabled && !exactAlarmAllowed
+                ) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "当前未允许「闹钟和提醒」权限，提醒可能会延迟几分钟送达。",
@@ -207,44 +248,138 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
         ) {
-            PermissionRow(
+            CapabilityRow(
                 icon = Icons.Outlined.Notifications,
                 title = "通知权限",
-                subtitle = if (notificationGranted) "已开启，可以收到睡前提醒" else "未开启，到点后无法显示提醒",
-                granted = notificationGranted,
-                actionLabel = "去开启",
-                onAction = {
-                    val runtimeGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                    if (runtimeGranted) {
-                        openNotificationSettings(context)
+                subtitle = when {
+                    !settings.notificationsEnabled -> "已关闭，到点不会弹出任何提醒"
+                    notificationGranted -> "已开启，到点会弹出灵动岛或通知"
+                    else -> "尚未允许通知权限，打开开关去授权"
+                },
+                checked = settings.notificationsEnabled && notificationGranted,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        vm.setNotificationsEnabled(true)
+                        val runtimeGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                        when {
+                            notificationGranted -> onMessage("已开启提醒通知")
+                            !runtimeGranted -> permissionRequestLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            else -> {
+                                onMessage("请在系统设置中开启「今夜好眠」的通知权限")
+                                openNotificationSettings(context)
+                            }
+                        }
                     } else {
-                        permissionRequestLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        vm.setNotificationsEnabled(false)
+                        onMessage("已关闭提醒通知，不再弹出任何提醒")
+                    }
+                },
+            )
+            HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
+            CapabilityRow(
+                icon = Icons.Outlined.PictureInPicture,
+                title = "灵动岛悬浮提醒",
+                subtitle = when {
+                    !settings.islandEnabled -> "已关闭，提醒只在通知栏显示"
+                    overlayGranted -> "已开启，到点后在屏幕顶部弹出灵动岛"
+                    else -> "需要允许「显示在其他应用上层」才能弹出"
+                },
+                checked = settings.islandEnabled && overlayGranted,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        vm.setIslandEnabled(true)
+                        if (overlayGranted) {
+                            onMessage("已开启灵动岛悬浮提醒")
+                        } else {
+                            onMessage("请在系统设置中允许「显示在其他应用上层」")
+                            openOverlaySettings(context)
+                        }
+                    } else {
+                        vm.setIslandEnabled(false)
+                        onMessage("已关闭灵动岛悬浮提醒")
+                    }
+                },
+            )
+            HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
+            CapabilityRow(
+                icon = Icons.Outlined.Fullscreen,
+                title = "锁屏全屏提醒",
+                subtitle = when {
+                    !settings.fullScreenEnabled -> "已关闭，锁屏时只显示普通通知"
+                    fullScreenAllowed -> "已开启，锁屏时以灵动岛卡片弹出"
+                    else -> "需要允许「全屏通知」才能锁屏弹出"
+                },
+                checked = settings.fullScreenEnabled && fullScreenAllowed,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        vm.setFullScreenEnabled(true)
+                        if (fullScreenAllowed) {
+                            onMessage("已开启锁屏全屏提醒")
+                        } else {
+                            onMessage("请在系统设置中允许「全屏通知」")
+                            openFullScreenIntentSettings(context)
+                        }
+                    } else {
+                        vm.setFullScreenEnabled(false)
+                        onMessage("已关闭锁屏全屏提醒")
                     }
                 },
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
-                PermissionRow(
+                CapabilityRow(
                     icon = Icons.Outlined.Alarm,
                     title = "闹钟和提醒",
-                    subtitle = if (exactAlarmAllowed) "已允许，提醒会准时送达" else "未允许，系统可能延迟提醒",
-                    granted = exactAlarmAllowed,
-                    actionLabel = "去开启",
-                    onAction = { openExactAlarmSettings(context) },
+                    subtitle = when {
+                        !settings.exactAlarmEnabled -> "已关闭，提醒可能会延迟几分钟送达"
+                        exactAlarmAllowed -> "已开启，提醒会准时送达"
+                        else -> "需要允许「闹钟和提醒」才能准时送达"
+                    },
+                    checked = settings.exactAlarmEnabled && exactAlarmAllowed,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            vm.setExactAlarmEnabled(true)
+                            if (exactAlarmAllowed) {
+                                onMessage("已开启准时提醒")
+                            } else {
+                                onMessage("请允许「闹钟和提醒」，提醒才能准时送达")
+                                openExactAlarmSettings(context)
+                            }
+                        } else {
+                            vm.setExactAlarmEnabled(false)
+                            onMessage("已关闭准时提醒，提醒可能会延迟几分钟送达")
+                        }
+                    },
                 )
             }
             HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
-            PermissionRow(
+            CapabilityRow(
                 icon = Icons.Outlined.BatteryChargingFull,
                 title = "后台运行",
-                subtitle = if (ignoringBattery) "已忽略电池优化，提醒更稳定" else "受电池优化限制，提醒可能被延迟",
-                granted = ignoringBattery,
-                actionLabel = "去设置",
-                onAction = { requestIgnoreBatteryOptimization(context) },
+                subtitle = when {
+                    !settings.backgroundEnabled -> "已关闭，应用不会在后台弹出提醒"
+                    ignoringBattery -> "已开启，提醒不会被系统拦截"
+                    else -> "需要允许忽略电池优化，提醒才不会被拦截"
+                },
+                checked = settings.backgroundEnabled && ignoringBattery,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        vm.setBackgroundEnabled(true)
+                        if (ignoringBattery) {
+                            onMessage("已开启后台运行")
+                        } else {
+                            onMessage("请在系统弹窗中允许「今夜好眠」后台运行")
+                            requestIgnoreBatteryOptimization(context)
+                        }
+                    } else {
+                        vm.setBackgroundEnabled(false)
+                        onMessage("已暂停后台提醒，到点不会弹出提醒")
+                    }
+                },
             )
             Text(
-                text = "OPPO / ColorOS 建议同时允许「自启动」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），避免提醒被系统拦截。",
+                text = "以上开关都可以直接在这里开启或关闭，关闭后立即生效；打开时若缺少系统权限，会引导你前往系统设置授权。OPPO / ColorOS 建议同时允许「自启动」「悬浮窗」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），避免提醒被系统拦截。",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary,
                 modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
@@ -403,13 +538,24 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
         Spacer(Modifier.height(24.dp))
     }
 
+    val dialogType = contentDialogType
+    if (dialogType != null) {
+        ReminderContentDialog(
+            type = dialogType,
+            initial = dialogType.content(settings),
+            vm = vm,
+            onDismiss = { contentDialogType = null },
+            onMessage = onMessage,
+        )
+    }
+
     if (clearConfirmStep == 1) {
         AlertDialog(
             onDismissRequest = { clearConfirmStep = 0 },
             containerColor = palette.surface,
             shape = RoundedCornerShape(28.dp),
             title = { Text("清除本地数据", color = palette.textPrimary) },
-            text = { Text("这会删除全部打卡记录、历史统计、计划时间与提醒设置，且无法恢复。", color = palette.textSecondary) },
+            text = { Text("这会删除全部打卡记录、历史统计、计划时间、提醒设置与自定义提示音视频，且无法恢复。", color = palette.textSecondary) },
             confirmButton = {
                 TextButton(onClick = { clearConfirmStep = 2 }) {
                     Text("继续", color = palette.error)
@@ -472,6 +618,78 @@ private fun RowIconBadge(icon: ImageVector, tint: Color, background: Color) {
 }
 
 @Composable
+private fun goodnightSwitchColors(): SwitchColors {
+    val palette = LocalGoodnightPalette.current
+    return SwitchDefaults.colors(
+        checkedThumbColor = palette.onPrimary,
+        checkedTrackColor = palette.primary,
+        checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = palette.textSecondary,
+        uncheckedTrackColor = palette.surfaceVariant,
+        uncheckedBorderColor = palette.outline,
+    )
+}
+
+@Composable
+private fun ReminderSettingItem(
+    type: ReminderType,
+    icon: ImageVector,
+    title: String,
+    settings: UserSettings,
+    globalWarning: String?,
+    onCheckedChange: (Boolean) -> Unit,
+    onEditContent: () -> Unit,
+) {
+    val palette = LocalGoodnightPalette.current
+    val context = LocalContext.current
+    val enabled = when (type) {
+        ReminderType.BED -> settings.bedReminderEnabled
+        ReminderType.PHONE_DOWN -> settings.phoneReminderEnabled
+    }
+    val content = type.content(settings)
+    ReminderToggleRow(
+        icon = icon,
+        title = title,
+        subtitle = "每天 ${type.timeLabel(settings)} · ${type.resolveText(context, content)}",
+        checked = enabled,
+        warning = if (enabled) globalWarning else null,
+        onCheckedChange = onCheckedChange,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onEditContent)
+            .padding(start = 50.dp, end = 4.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.EditNote,
+            contentDescription = null,
+            tint = palette.primary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text("自定义内容", style = MaterialTheme.typography.labelLarge, color = palette.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = contentSummary(content),
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = palette.textSecondary.copy(alpha = 0.6f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
 private fun ReminderToggleRow(
     icon: ImageVector,
     title: String,
@@ -482,7 +700,7 @@ private fun ReminderToggleRow(
 ) {
     val palette = LocalGoodnightPalette.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIconBadge(icon, tint = palette.primary, background = palette.primary.copy(alpha = 0.15f))
@@ -500,26 +718,18 @@ private fun ReminderToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = palette.onPrimary,
-                checkedTrackColor = palette.primary,
-                checkedBorderColor = Color.Transparent,
-                uncheckedThumbColor = palette.textSecondary,
-                uncheckedTrackColor = palette.surfaceVariant,
-                uncheckedBorderColor = palette.outline,
-            ),
+            colors = goodnightSwitchColors(),
         )
     }
 }
 
 @Composable
-private fun PermissionRow(
+private fun CapabilityRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    granted: Boolean,
-    actionLabel: String,
-    onAction: () -> Unit,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
 ) {
     val palette = LocalGoodnightPalette.current
     Row(
@@ -528,8 +738,8 @@ private fun PermissionRow(
     ) {
         RowIconBadge(
             icon = icon,
-            tint = if (granted) palette.success else palette.primary,
-            background = if (granted) palette.success.copy(alpha = 0.15f) else palette.primary.copy(alpha = 0.15f),
+            tint = if (checked) palette.success else palette.primary,
+            background = if (checked) palette.success.copy(alpha = 0.15f) else palette.primary.copy(alpha = 0.15f),
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -538,23 +748,319 @@ private fun PermissionRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
         }
         Spacer(Modifier.width(8.dp))
-        if (granted) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = palette.success,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(3.dp))
-                Text("已开启", style = MaterialTheme.typography.labelMedium, color = palette.success)
-            }
-        } else {
-            TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = palette.primary)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = goodnightSwitchColors(),
+        )
+    }
+}
+
+@Composable
+private fun ReminderContentDialog(
+    type: ReminderType,
+    initial: ReminderContent,
+    vm: AppViewModel,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val palette = LocalGoodnightPalette.current
+    val context = LocalContext.current
+    var text by remember { mutableStateOf(initial.text) }
+    var audioPath by remember { mutableStateOf(initial.audioPath) }
+    var audioName by remember { mutableStateOf(initial.audioName) }
+    var videoPath by remember { mutableStateOf(initial.videoPath) }
+    var videoName by remember { mutableStateOf(initial.videoName) }
+    var importingAudio by remember { mutableStateOf(false) }
+    var importingVideo by remember { mutableStateOf(false) }
+    var importFailed by remember { mutableStateOf(false) }
+
+    fun discardAudio(path: String?) {
+        if (path != initial.audioPath) vm.deleteReminderMediaFile(path)
+    }
+
+    fun discardVideo(path: String?) {
+        if (path != initial.videoPath) vm.deleteReminderMediaFile(path)
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importingAudio = true
+            importFailed = false
+            vm.importReminderMedia(type, ReminderMediaKind.AUDIO, uri) { media ->
+                importingAudio = false
+                if (media != null) {
+                    discardAudio(audioPath)
+                    audioPath = media.path
+                    audioName = media.name
+                } else {
+                    importFailed = true
+                }
             }
         }
     }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importingVideo = true
+            importFailed = false
+            vm.importReminderMedia(type, ReminderMediaKind.VIDEO, uri) { media ->
+                importingVideo = false
+                if (media != null) {
+                    discardVideo(videoPath)
+                    videoPath = media.path
+                    videoName = media.name
+                } else {
+                    importFailed = true
+                }
+            }
+        }
+    }
+
+    val busy = importingAudio || importingVideo
+
+    fun cancel() {
+        discardAudio(audioPath)
+        discardVideo(videoPath)
+        onDismiss()
+    }
+
+    Dialog(
+        onDismissRequest = { cancel() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = palette.surface,
+            border = BorderStroke(1.dp, palette.glassBorder),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(22.dp),
+            ) {
+                Text(
+                    text = "提醒内容 · ${type.title(context)}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "自定义文字、音频和视频，到点后以灵动岛卡片在屏幕上弹出。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text("提示文字", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 60) text = it },
+                    placeholder = {
+                        Text(
+                            text = context.getString(type.messageRes),
+                            color = palette.textSecondary.copy(alpha = 0.7f),
+                        )
+                    },
+                    supportingText = {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("留空使用默认文案")
+                            Text("${text.length}/60")
+                        }
+                    },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        cursorColor = palette.primary,
+                        focusedBorderColor = palette.primary,
+                        unfocusedBorderColor = palette.outline,
+                        focusedContainerColor = palette.surfaceVariant.copy(alpha = 0.5f),
+                        unfocusedContainerColor = palette.surfaceVariant.copy(alpha = 0.5f),
+                        focusedSupportingTextColor = palette.textSecondary,
+                        unfocusedSupportingTextColor = palette.textSecondary,
+                        focusedPlaceholderColor = palette.textSecondary.copy(alpha = 0.7f),
+                        unfocusedPlaceholderColor = palette.textSecondary.copy(alpha = 0.7f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                MediaPickerRow(
+                    icon = Icons.Outlined.MusicNote,
+                    title = "提示音频",
+                    valueLabel = if (audioPath != null) (audioName ?: "已选择音频") else "未选择",
+                    hasFile = audioPath != null,
+                    busy = importingAudio,
+                    onPick = { audioPicker.launch(arrayOf("audio/*")) },
+                    onRemove = {
+                        discardAudio(audioPath)
+                        audioPath = null
+                        audioName = null
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                MediaPickerRow(
+                    icon = Icons.Outlined.Movie,
+                    title = "提示视频",
+                    valueLabel = if (videoPath != null) (videoName ?: "已选择视频") else "未选择",
+                    hasFile = videoPath != null,
+                    busy = importingVideo,
+                    onPick = { videoPicker.launch(arrayOf("video/*")) },
+                    onRemove = {
+                        discardVideo(videoPath)
+                        videoPath = null
+                        videoName = null
+                    },
+                )
+                if (importFailed) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "导入失败，请换一个文件重试",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.error,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "音频会循环播放；视频会显示在灵动岛卡片中并循环播放，同时设置了音频时视频静音。不添加音频和视频时只提示文字，文字留空时使用默认文案。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            val draft = ReminderContent(
+                                text = text.trim(),
+                                audioPath = audioPath,
+                                audioName = audioName,
+                                videoPath = videoPath,
+                                videoName = videoName,
+                            )
+                            context.startActivity(ReminderIslandActivity.previewIntent(context, type, draft))
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text("预览灵动岛", color = palette.primary)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = { cancel() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("取消", color = palette.textSecondary)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = {
+                            vm.saveReminderContent(
+                                type = type,
+                                content = ReminderContent(
+                                    text = text.trim(),
+                                    audioPath = audioPath,
+                                    audioName = audioName,
+                                    videoPath = videoPath,
+                                    videoName = videoName,
+                                ),
+                            )
+                            onMessage("已保存提醒内容")
+                            onDismiss()
+                        },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.primary,
+                            contentColor = palette.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                    ) {
+                        Text("保存")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPickerRow(
+    icon: ImageVector,
+    title: String,
+    valueLabel: String,
+    hasFile: Boolean,
+    busy: Boolean,
+    onPick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val palette = LocalGoodnightPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surfaceVariant.copy(alpha = 0.5f))
+            .border(1.dp, palette.outline.copy(alpha = 0.5f), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIconBadge(icon, tint = palette.primary, background = palette.primary.copy(alpha = 0.15f))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = valueLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = palette.primary,
+            )
+        } else {
+            if (hasFile) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "移除",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(2.dp))
+            }
+            TextButton(
+                onClick = onPick,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(if (hasFile) "更换" else "选择", style = MaterialTheme.typography.labelLarge, color = palette.primary)
+            }
+        }
+    }
+}
+
+private fun contentSummary(content: ReminderContent): String {
+    val parts = mutableListOf<String>()
+    val custom = content.text.trim()
+    parts += if (custom.isEmpty()) "默认文案" else "文字「${custom.take(8)}${if (custom.length > 8) "…" else ""}」"
+    if (isMediaFile(content.audioPath)) parts += "音频"
+    if (isMediaFile(content.videoPath)) parts += "视频"
+    return parts.joinToString(" · ")
+}
+
+private fun isMediaFile(path: String?): Boolean {
+    if (path == null) return false
+    val file = File(path)
+    return file.isFile && file.length() > 0
 }
 
 private fun canScheduleExactAlarms(context: Context): Boolean =
@@ -577,6 +1083,19 @@ private fun openNotificationSettings(context: Context) {
 private fun openExactAlarmSettings(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }.onFailure { openAppDetailsSettings(context) }
+}
+
+private fun openOverlaySettings(context: Context) {
+    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }.onFailure { openAppDetailsSettings(context) }
+}
+
+private fun openFullScreenIntentSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+    val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }.onFailure { openAppDetailsSettings(context) }
 }

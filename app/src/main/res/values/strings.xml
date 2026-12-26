@@ -5,6 +5,15 @@
     <string name="channel_bed_desc">到了计划上床时间，提醒你早点休息</string>
     <string name="channel_phone_name">放下手机提醒</string>
     <string name="channel_phone_desc">到了计划放下手机的时间，提醒你和手机说晚安</string>
+    <string name="channel_island_name">锁屏灵动岛提醒</string>
+    <string name="channel_island_desc">锁屏时以灵动岛卡片弹出提醒（无提示音，避免与自定义音视频重叠）</string>
     <string name="notify_bed_text">该准备上床啦，今晚早点休息。</string>
     <string name="notify_phone_text">放下手机吧，给自己一个安静的夜晚。</string>
+    <string name="reminder_bed_title">上床提醒</string>
+    <string name="reminder_phone_title">放下手机提醒</string>
+    <string name="reminder_bed_check_in">我已上床</string>
+    <string name="reminder_phone_check_in">我放下手机了</string>
+    <string name="island_snooze">10 分钟后再提醒</string>
+    <string name="island_preview_done">结束预览</string>
+    <string name="island_close">关闭提醒</string>
 </resources>

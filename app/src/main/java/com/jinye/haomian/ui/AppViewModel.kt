@@ -1,5 +1,6 @@
 package com.jinye.haomian.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -9,6 +10,7 @@ import com.jinye.haomian.GoodnightApp
 import com.jinye.haomian.data.CheckInResult
 import com.jinye.haomian.data.SleepRepository
 import com.jinye.haomian.data.db.SleepRecordEntity
+import com.jinye.haomian.data.prefs.ReminderContent
 import com.jinye.haomian.data.prefs.ThemeMode
 import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.data.prefs.UserSettingsRepository
@@ -16,6 +18,10 @@ import com.jinye.haomian.domain.SleepDay
 import com.jinye.haomian.domain.StatsCalculator
 import com.jinye.haomian.domain.StreakCalculator
 import com.jinye.haomian.domain.WeeklyStats
+import com.jinye.haomian.reminders.ImportedMedia
+import com.jinye.haomian.reminders.ReminderMediaKind
+import com.jinye.haomian.reminders.ReminderMediaStore
+import com.jinye.haomian.reminders.ReminderOverlayService
 import com.jinye.haomian.reminders.ReminderScheduler
 import com.jinye.haomian.reminders.ReminderType
 import kotlinx.coroutines.delay
@@ -25,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -37,6 +44,7 @@ class AppViewModel(
     private val sleepRepository: SleepRepository,
     private val settingsRepository: UserSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
+    private val mediaStore: ReminderMediaStore,
 ) : ViewModel() {
 
     private val minuteTicker: Flow<Long> = flow {
@@ -193,6 +201,68 @@ class AppViewModel(
         viewModelScope.launch { settingsRepository.setThemeMode(mode) }
     }
 
+    fun importReminderMedia(
+        type: ReminderType,
+        kind: ReminderMediaKind,
+        uri: Uri,
+        onResult: (ImportedMedia?) -> Unit,
+    ) {
+        viewModelScope.launch { onResult(mediaStore.import(type, kind, uri)) }
+    }
+
+    fun deleteReminderMediaFile(path: String?) {
+        mediaStore.deleteFile(path)
+    }
+
+    fun saveReminderContent(type: ReminderType, content: ReminderContent) {
+        viewModelScope.launch {
+            val old = type.content(settingsRepository.settings.first())
+            settingsRepository.setReminderContent(type, content)
+            if (old.audioPath != content.audioPath) mediaStore.deleteFile(old.audioPath)
+            if (old.videoPath != content.videoPath) mediaStore.deleteFile(old.videoPath)
+        }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setNotificationsEnabled(enabled)
+            if (!enabled) {
+                ReminderType.entries.forEach { reminderScheduler.dismissNotification(it) }
+                ReminderOverlayService.dismissActive()
+            }
+            reminderScheduler.rescheduleAll()
+        }
+    }
+
+    fun setIslandEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setIslandEnabled(enabled)
+            if (!enabled) ReminderOverlayService.dismissActive()
+        }
+    }
+
+    fun setFullScreenEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setFullScreenEnabled(enabled) }
+    }
+
+    fun setExactAlarmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setExactAlarmEnabled(enabled)
+            reminderScheduler.rescheduleAll()
+        }
+    }
+
+    fun setBackgroundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setBackgroundEnabled(enabled)
+            if (!enabled) {
+                ReminderType.entries.forEach { reminderScheduler.dismissNotification(it) }
+                ReminderOverlayService.dismissActive()
+            }
+            reminderScheduler.rescheduleAll()
+        }
+    }
+
     // Re-arms both alarms when the app returns to the foreground, picking up permission
     // changes made in system settings (for example granting exact alarms).
     fun rescheduleReminders() {
@@ -203,9 +273,11 @@ class AppViewModel(
         viewModelScope.launch {
             reminderScheduler.cancelAll()
             ReminderType.entries.forEach { reminderScheduler.dismissNotification(it) }
+            ReminderOverlayService.dismissActive()
             sleepRepository.clearAll()
             settingsRepository.clearAll()
             reminderScheduler.clearFiredState()
+            mediaStore.deleteAll()
         }
     }
 
@@ -217,6 +289,7 @@ class AppViewModel(
                     sleepRepository = app.container.sleepRepository,
                     settingsRepository = app.container.settingsRepository,
                     reminderScheduler = app.container.reminderScheduler,
+                    mediaStore = app.container.reminderMediaStore,
                 )
             }
         }

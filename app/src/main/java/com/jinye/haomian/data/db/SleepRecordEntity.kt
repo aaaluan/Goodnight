@@ -10,6 +10,10 @@ data class SleepRecordEntity(
     val phoneDownTime: Long? = null,
     val updatedAt: Long = 0L,
 ) {
+    /** A day counts as a successful check-in as soon as the bed check-in is done. */
+    val isSuccess: Boolean
+        get() = bedTime != null
+
     val isComplete: Boolean
         get() = bedTime != null && phoneDownTime != null
 }

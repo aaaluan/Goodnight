@@ -181,24 +181,24 @@ private fun CalendarCard(
     onDayClick: (LocalDate) -> Unit,
 ) {
     val palette = LocalGoodnightPalette.current
-    val (completeCount, partialCount) = remember(month, byDay) {
-        var complete = 0
+    val (successCount, partialCount) = remember(month, byDay) {
+        var success = 0
         var partial = 0
         byDay.forEach { (date, record) ->
             if (YearMonth.from(date) == month) {
                 when {
-                    record.isComplete -> complete++
-                    record.bedTime != null || record.phoneDownTime != null -> partial++
+                    record.isSuccess -> success++
+                    record.phoneDownTime != null -> partial++
                 }
             }
         }
-        complete to partial
+        success to partial
     }
     val summary = when {
-        completeCount == 0 && partialCount == 0 -> "这个月还没有打卡记录"
-        partialCount == 0 -> "完整打卡 $completeCount 天"
-        completeCount == 0 -> "部分打卡 $partialCount 天"
-        else -> "完整 $completeCount 天 · 部分 $partialCount 天"
+        successCount == 0 && partialCount == 0 -> "这个月还没有打卡记录"
+        partialCount == 0 -> "打卡成功 $successCount 天"
+        successCount == 0 -> "部分记录 $partialCount 天"
+        else -> "打卡成功 $successCount 天 · 部分 $partialCount 天"
     }
 
     GlassCard(
@@ -363,8 +363,8 @@ private fun DayCell(
     val palette = LocalGoodnightPalette.current
     val isToday = date == today
     val isFuture = date.isAfter(today)
-    val complete = record?.isComplete == true
-    val partial = !complete && (record?.bedTime != null || record?.phoneDownTime != null)
+    val success = record?.isSuccess == true
+    val partial = !success && record?.phoneDownTime != null
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -374,7 +374,7 @@ private fun DayCell(
     )
     val circleColor by animateColorAsState(
         targetValue = when {
-            complete -> palette.primary
+            success -> palette.primary
             partial -> palette.primary.copy(alpha = 0.16f)
             else -> Color.Transparent
         },
@@ -382,14 +382,14 @@ private fun DayCell(
         label = "calendar_day_fill",
     )
     val textColor = when {
-        complete -> palette.onPrimary
+        success -> palette.onPrimary
         isFuture -> palette.textSecondary.copy(alpha = 0.35f)
         partial -> palette.textPrimary
         isToday -> palette.primary
         else -> palette.textSecondary
     }
     val statusLabel = when {
-        complete -> "完整打卡"
+        success -> "打卡成功"
         partial -> "部分打卡"
         isFuture -> "未到"
         else -> "未打卡"
@@ -435,7 +435,7 @@ private fun DayCell(
                 text = date.dayOfMonth.toString(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = textColor,
-                fontWeight = if (complete || partial || isToday) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (success || partial || isToday) FontWeight.SemiBold else FontWeight.Normal,
             )
         }
     }
@@ -449,7 +449,7 @@ private fun CalendarLegend() {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LegendDot(fill = palette.primary, border = null, label = "完整")
+        LegendDot(fill = palette.primary, border = null, label = "打卡成功")
         Spacer(Modifier.width(14.dp))
         LegendDot(fill = palette.primary.copy(alpha = 0.16f), border = palette.primary.copy(alpha = 0.5f), label = "部分")
         Spacer(Modifier.width(14.dp))
@@ -485,19 +485,24 @@ private fun LegendDot(
 }
 
 @Composable
-private fun StatusChip(complete: Boolean, partial: Boolean) {
+private fun StatusChip(complete: Boolean, success: Boolean, partial: Boolean) {
     val palette = LocalGoodnightPalette.current
     val label: String
     val background: Color
     val foreground: Color
     when {
         complete -> {
-            label = "完整"
+            label = "完整打卡"
+            background = palette.success.copy(alpha = 0.18f)
+            foreground = palette.success
+        }
+        success -> {
+            label = "打卡成功"
             background = palette.success.copy(alpha = 0.18f)
             foreground = palette.success
         }
         partial -> {
-            label = "部分"
+            label = "部分打卡"
             background = palette.primary.copy(alpha = 0.20f)
             foreground = palette.primary
         }
@@ -542,7 +547,9 @@ private fun RecordEditDialog(
     val shape = RoundedCornerShape(30.dp)
     val hadRecord = initialBed != null || initialPhone != null
     val hasAny = bed != null || phone != null
-    val complete = bed != null && phone != null
+    val success = bed != null
+    val complete = success && phone != null
+    val partial = !success && phone != null
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -571,7 +578,7 @@ private fun RecordEditDialog(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    StatusChip(complete = complete, partial = hasAny)
+                    StatusChip(complete = complete, success = success, partial = partial)
                 }
                 Spacer(Modifier.height(18.dp))
                 EditTimeRow(
@@ -591,7 +598,7 @@ private fun RecordEditDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "点击时间即可修改或补录，保存后会自动重新计算连续天数与本周统计。",
+                    text = "点击时间即可修改或补录；只要完成了上床打卡就算当天打卡成功，计入连续天数。",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )

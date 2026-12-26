@@ -161,9 +161,10 @@ fun HomeScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> Unit
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = when {
-                            streak == 0 -> "完成今天的两次打卡，开启你的连续记录"
-                            record?.isComplete == true -> "今晚的打卡已完成，继续保持"
-                            else -> "今天完成两次打卡，连续天数就能延续"
+                            streak == 0 -> "完成今天的上床打卡，开启你的连续记录"
+                            record?.isComplete == true -> "今晚的打卡都已完成，继续保持"
+                            record?.isSuccess == true -> "今天已打卡成功，放下手机时也可以顺手记一下"
+                            else -> "今天完成上床打卡，连续天数就能延续"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary,
@@ -244,7 +245,7 @@ fun HomeScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> Unit
         )
 
         AnimatedVisibility(
-            visible = record?.isComplete == true,
+            visible = record?.isSuccess == true,
             enter = fadeIn(tween(320)) + expandVertically(tween(320)),
             exit = fadeOut(tween(200)) + shrinkVertically(tween(200)),
         ) {
@@ -272,7 +273,11 @@ fun HomeScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> Unit
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "今晚的打卡都已完成，好梦。",
+                            text = if (record?.isComplete == true) {
+                                "今晚的打卡都已完成，好梦。"
+                            } else {
+                                "上床打卡已完成，今天打卡成功，好梦。"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textSecondary,
                         )
@@ -283,7 +288,7 @@ fun HomeScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> Unit
 
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "凌晨 04:00 前的打卡计入前一天",
+            text = "完成上床打卡即算当天打卡成功；凌晨 04:00 前的打卡计入前一天",
             style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary.copy(alpha = 0.8f),
             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),

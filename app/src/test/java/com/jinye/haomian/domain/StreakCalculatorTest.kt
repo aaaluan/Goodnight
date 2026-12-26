@@ -51,9 +51,9 @@ class StreakCalculatorTest {
     }
 
     @Test
-    fun partialDaysAreNotIncludedInCompletedSet() {
-        // A day where only one check-in is done is simply absent from the completed set.
-        val completed = daysAgo(0, 2)
-        assertEquals(1, StreakCalculator.currentStreak(completed, today))
+    fun daysWithoutBedCheckInBreakTheStreak() {
+        // Only days where the bed check-in is done make it into the success set.
+        val successDays = daysAgo(0, 2)
+        assertEquals(1, StreakCalculator.currentStreak(successDays, today))
     }
 }

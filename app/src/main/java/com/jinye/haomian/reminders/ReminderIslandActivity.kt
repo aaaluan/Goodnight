@@ -89,14 +89,20 @@ class ReminderIslandActivity : ComponentActivity() {
                 } else {
                     type.content(currentSettings)
                 }
-                fun dismissWith(block: suspend () -> Unit) {
+                // Previewing from Settings only shows the draft; it must never touch real
+                // reminder state (dismiss, snooze, check-in or the fired mark).
+                fun closeWith(block: suspend () -> Unit) {
+                    if (preview) {
+                        finish()
+                        return
+                    }
                     lifecycleScope.launch {
                         runCatching { block() }
                         finish()
                     }
                 }
                 BackHandler {
-                    dismissWith { ReminderActions.dismiss(app, type) }
+                    closeWith { ReminderActions.dismiss(app, type) }
                 }
                 Box(
                     modifier = Modifier
@@ -106,7 +112,7 @@ class ReminderIslandActivity : ComponentActivity() {
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) {
-                            dismissWith { ReminderActions.dismiss(app, type) }
+                            closeWith { ReminderActions.dismiss(app, type) }
                         },
                     contentAlignment = Alignment.TopCenter,
                 ) {
@@ -122,9 +128,9 @@ class ReminderIslandActivity : ComponentActivity() {
                             content = content,
                             timeLabel = type.timeLabel(currentSettings),
                             isPreview = preview,
-                            onCheckIn = { dismissWith { ReminderActions.checkIn(app, type) } },
-                            onSnooze = { dismissWith { ReminderActions.snooze(app, type) } },
-                            onDismiss = { dismissWith { ReminderActions.dismiss(app, type) } },
+                            onCheckIn = { closeWith { ReminderActions.checkIn(app, type) } },
+                            onSnooze = { closeWith { ReminderActions.snooze(app, type) } },
+                            onDismiss = { closeWith { ReminderActions.dismiss(app, type) } },
                         )
                     }
                 }

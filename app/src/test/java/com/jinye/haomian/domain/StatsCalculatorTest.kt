@@ -52,7 +52,7 @@ class StatsCalculatorTest {
 
         assertEquals(LocalDate.of(2026, 12, 21), stats.weekStart)
         assertEquals(LocalDate.of(2026, 12, 27), stats.weekEnd)
-        assertEquals(2, stats.completedDays)
+        assertEquals(2, stats.successDays)
         // (22:30 = 1350, 00:30 = 1470) -> 1410 = 23:30
         assertEquals(1410, stats.avgBedMinutes)
         assertEquals("23:30", StatsCalculator.formatNormalized(stats.avgBedMinutes!!))
@@ -73,7 +73,7 @@ class StatsCalculatorTest {
         )
         val stats = StatsCalculator.compute(records, today, zone)
 
-        assertEquals(1, stats.completedDays)
+        assertEquals(1, stats.successDays)
         assertEquals(7, stats.days.size)
         assertEquals(1380, stats.avgBedMinutes) // 23:00 from Monday only
         assertEquals(30, stats.avgIntervalMinutes)
@@ -85,24 +85,39 @@ class StatsCalculatorTest {
     }
 
     @Test
-    fun partialDaysCountForAveragesButNotForCompletedDays() {
+    fun bedOnlyDayCountsAsSuccess() {
         val records = listOf(record(LocalDate.of(2026, 12, 23), bed = epoch(2026, 12, 23, 22, 30)))
         val stats = StatsCalculator.compute(records, today, zone)
 
-        assertEquals(0, stats.completedDays)
+        assertEquals(1, stats.successDays)
         assertEquals(1350, stats.avgBedMinutes)
         assertNull(stats.avgPhoneMinutes)
         assertNull(stats.avgIntervalMinutes)
         val day = stats.days[2]
-        assertFalse(day.complete)
+        assertTrue(day.success)
         assertNotNull(day.bedMinutes)
         assertNull(day.phoneMinutes)
     }
 
     @Test
+    fun phoneOnlyDayDoesNotCountAsSuccess() {
+        val records = listOf(record(LocalDate.of(2026, 12, 23), phone = epoch(2026, 12, 23, 22, 30)))
+        val stats = StatsCalculator.compute(records, today, zone)
+
+        assertEquals(0, stats.successDays)
+        assertNull(stats.avgBedMinutes)
+        assertEquals(1350, stats.avgPhoneMinutes)
+        assertNull(stats.avgIntervalMinutes)
+        val day = stats.days[2]
+        assertFalse(day.success)
+        assertNull(day.bedMinutes)
+        assertNotNull(day.phoneMinutes)
+    }
+
+    @Test
     fun emptyRecordsGiveNoAverages() {
         val stats = StatsCalculator.compute(emptyList(), today, zone)
-        assertEquals(0, stats.completedDays)
+        assertEquals(0, stats.successDays)
         assertNull(stats.avgBedMinutes)
         assertNull(stats.avgPhoneMinutes)
         assertNull(stats.avgIntervalMinutes)
@@ -117,7 +132,7 @@ class StatsCalculatorTest {
         )
         val stats = StatsCalculator.compute(records, today, zone)
         assertEquals(0, stats.avgIntervalMinutes)
-        assertEquals(1, stats.completedDays)
+        assertEquals(1, stats.successDays)
     }
 
     @Test
@@ -128,12 +143,21 @@ class StatsCalculatorTest {
             record(d1, bed = epoch(2026, 12, 22, 22, 30), phone = epoch(2026, 12, 22, 22, 45)),
             record(d2, bed = epoch(2026, 12, 23, 22, 30), phone = epoch(2026, 12, 23, 22, 45)),
         )
-        assertEquals(2, StatsCalculator.compute(initial, today, zone).completedDays)
+        assertEquals(2, StatsCalculator.compute(initial, today, zone).successDays)
 
-        // Delete the phone-down time of the second day: no longer complete, interval gone.
+        // Delete the phone-down time of the second day: still a success, only the interval is gone.
         val edited = listOf(initial[0], initial[1].copy(phoneDownTime = null))
         val stats = StatsCalculator.compute(edited, today, zone)
-        assertEquals(1, stats.completedDays)
+        assertEquals(2, stats.successDays)
         assertEquals(15, stats.avgIntervalMinutes)
+        assertTrue(stats.days[2].success)
+        assertNull(stats.days[2].intervalMinutes)
+
+        // Delete the bed time of the first day: it is no longer a successful check-in.
+        val withoutBed = listOf(initial[0].copy(bedTime = null), initial[1])
+        val afterBedDelete = StatsCalculator.compute(withoutBed, today, zone)
+        assertEquals(1, afterBedDelete.successDays)
+        assertFalse(afterBedDelete.days[1].success)
+        assertNotNull(afterBedDelete.days[1].phoneMinutes)
     }
 }

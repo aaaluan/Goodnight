@@ -87,6 +87,11 @@ class ReminderScheduler(
         firedState.edit().clear().apply()
     }
 
+    /** Forgets that [type] already fired for the current day so it can be re-armed today. */
+    fun clearFiredMark(type: ReminderType) {
+        firedState.edit().remove(firedKey(type)).apply()
+    }
+
     /**
      * Re-arms the same slot a few minutes later. The fired mark is dropped so the retry still
      * counts as a fresh reminder, and [reschedule] keeps honoring the pending snooze until then.
@@ -118,15 +123,17 @@ class ReminderScheduler(
         val day = slotDay ?: SleepDay.format(SleepDay.of(now, zone))
         val settings = settingsRepository.settings.first()
         clearSnooze(type)
-        if (isEnabled(type, settings) && settings.backgroundEnabled) {
-            if (!isDone(type, day) && firedState.getString(firedKey(type), null) != day) {
-                firedState.edit().putString(firedKey(type), day).apply()
-                if (settings.notificationsEnabled) {
-                    ReminderAlert.launch(appContext as GoodnightApp, type, settings)
-                }
-            }
+        val shouldShow = isEnabled(type, settings) && settings.backgroundEnabled &&
+            !isDone(type, day) && firedState.getString(firedKey(type), null) != day
+        if (shouldShow) {
+            firedState.edit().putString(firedKey(type), day).apply()
         }
+        // Arm the next occurrence before showing anything, so a failure while launching the
+        // island or notification can never leave future reminders unscheduled.
         reschedule(type)
+        if (shouldShow && settings.notificationsEnabled) {
+            runCatching { ReminderAlert.launch(appContext as GoodnightApp, type, settings) }
+        }
     }
 
     private suspend fun nextTriggerDay(type: ReminderType, settings: UserSettings, now: Long, zone: ZoneId): LocalDate {

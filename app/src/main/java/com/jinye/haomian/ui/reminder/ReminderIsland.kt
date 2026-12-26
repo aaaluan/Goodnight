@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,14 +86,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
-private val CollapsedWidth = 148.dp
 private val CollapsedHeight = 38.dp
 private const val IslandMaxWidthDp = 420
 
 /**
- * Dynamic-Island style reminder card: a compact pill at the top of the screen that springs open
- * into a dark glass card showing the custom text plus optional audio and looping video.
- * Rendered both as a system overlay (over other apps) and inside [com.jinye.haomian.reminders.ReminderIslandActivity].
+ * Dynamic-Island style reminder card: a compact pill at the top of the screen that reveals the
+ * reminder only after the user taps it, then springs open into a dark glass card showing the
+ * custom text plus optional audio and looping video. Rendered both as a system overlay (over
+ * other apps) and inside [com.jinye.haomian.reminders.ReminderIslandActivity].
  */
 @Composable
 fun ReminderIsland(
@@ -129,10 +130,6 @@ fun ReminderIsland(
     LaunchedEffect(Unit) {
         appear.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow))
     }
-    LaunchedEffect(Unit) {
-        delay(320)
-        expanded = true
-    }
 
     fun finish(after: () -> Unit) {
         if (closing) return
@@ -149,7 +146,7 @@ fun ReminderIsland(
         label = "island_corner",
     )
 
-    if (!closing && audioFile != null) {
+    if (!closing && expanded && audioFile != null) {
         IslandAudioPlayer(audioFile)
     }
 
@@ -171,7 +168,11 @@ fun ReminderIsland(
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.92f, animationSpec = tween(120)),
         ) {
-            CollapsedPill(type = type, corner = corner)
+            CollapsedPill(
+                type = type,
+                corner = corner,
+                onClick = { expanded = true },
+            )
         }
         AnimatedVisibility(
             visible = expanded,
@@ -240,16 +241,34 @@ private fun IslandSurface(
 }
 
 @Composable
-private fun CollapsedPill(type: ReminderType, corner: Dp) {
+private fun CollapsedPill(type: ReminderType, corner: Dp, onClick: () -> Unit) {
     val palette = LocalGoodnightPalette.current
     val context = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "island_pill_press",
+    )
     IslandSurface(
         corner = corner,
         glow = palette.primary,
-        modifier = Modifier.width(CollapsedWidth).height(CollapsedHeight),
+        modifier = Modifier
+            .height(CollapsedHeight)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClickLabel = "展开提醒",
+                onClick = onClick,
+            ),
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxHeight().padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -265,6 +284,13 @@ private fun CollapsedPill(type: ReminderType, corner: Dp) {
                 style = MaterialTheme.typography.labelMedium,
                 color = palette.textPrimary,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "点按展开",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
                 maxLines = 1,
             )
             Spacer(Modifier.width(6.dp))

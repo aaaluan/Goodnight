@@ -13,14 +13,14 @@ data class DayStat(
     val bedMinutes: Int?,
     val phoneMinutes: Int?,
     val intervalMinutes: Int?,
-    val complete: Boolean,
+    val success: Boolean,
     val isFuture: Boolean,
 )
 
 data class WeeklyStats(
     val weekStart: LocalDate,
     val weekEnd: LocalDate,
-    val completedDays: Int,
+    val successDays: Int,
     val avgBedMinutes: Int?,
     val avgPhoneMinutes: Int?,
     val avgIntervalMinutes: Int?,
@@ -62,7 +62,7 @@ object StatsCalculator {
             val record = byDay[date]
             val isFuture = date.isAfter(today)
             if (isFuture || record == null) {
-                DayStat(date, null, null, null, complete = false, isFuture = isFuture)
+                DayStat(date, null, null, null, success = false, isFuture = isFuture)
             } else {
                 val bed = record.bedTime?.let { normalizeClockMinutes(minutesOfDay(it, zone)) }
                 val phone = record.phoneDownTime?.let { normalizeClockMinutes(minutesOfDay(it, zone)) }
@@ -71,7 +71,7 @@ object StatsCalculator {
                 } else {
                     null
                 }
-                DayStat(date, bed, phone, interval, record.isComplete, isFuture = false)
+                DayStat(date, bed, phone, interval, record.isSuccess, isFuture = false)
             }
         }
 
@@ -83,7 +83,7 @@ object StatsCalculator {
         return WeeklyStats(
             weekStart = weekStart,
             weekEnd = weekEnd,
-            completedDays = elapsedDays.count { it.complete },
+            successDays = elapsedDays.count { it.success },
             avgBedMinutes = bedValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
             avgPhoneMinutes = phoneValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),
             avgIntervalMinutes = intervalValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt(),

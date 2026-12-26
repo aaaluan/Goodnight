@@ -98,6 +98,7 @@ import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.reminders.NotificationHelper
 import com.jinye.haomian.reminders.ReminderAlert
 import com.jinye.haomian.reminders.ReminderIslandActivity
+import com.jinye.haomian.reminders.ReminderMediaImport
 import com.jinye.haomian.reminders.ReminderMediaKind
 import com.jinye.haomian.reminders.ReminderType
 import com.jinye.haomian.ui.AppViewModel
@@ -773,7 +774,7 @@ private fun ReminderContentDialog(
     var videoName by remember { mutableStateOf(initial.videoName) }
     var importingAudio by remember { mutableStateOf(false) }
     var importingVideo by remember { mutableStateOf(false) }
-    var importFailed by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf<String?>(null) }
 
     fun discardAudio(path: String?) {
         if (path != initial.audioPath) vm.deleteReminderMediaFile(path)
@@ -783,18 +784,24 @@ private fun ReminderContentDialog(
         if (path != initial.videoPath) vm.deleteReminderMediaFile(path)
     }
 
+    // The picker opens with */* so every document on the phone is reachable; the import
+    // validates the type afterwards instead of hiding files behind a narrow MIME filter.
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             importingAudio = true
-            importFailed = false
-            vm.importReminderMedia(type, ReminderMediaKind.AUDIO, uri) { media ->
+            importError = null
+            vm.importReminderMedia(type, ReminderMediaKind.AUDIO, uri) { result ->
                 importingAudio = false
-                if (media != null) {
-                    discardAudio(audioPath)
-                    audioPath = media.path
-                    audioName = media.name
-                } else {
-                    importFailed = true
+                when (result) {
+                    is ReminderMediaImport.Success -> {
+                        discardAudio(audioPath)
+                        audioPath = result.media.path
+                        audioName = result.media.name
+                    }
+                    ReminderMediaImport.UnsupportedFormat ->
+                        importError = "不支持的文件格式，请选择音频文件（mp3、wav、m4a、aac、flac、ogg 等）"
+                    ReminderMediaImport.Failed ->
+                        importError = "导入失败，请换一个文件重试"
                 }
             }
         }
@@ -802,15 +809,19 @@ private fun ReminderContentDialog(
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             importingVideo = true
-            importFailed = false
-            vm.importReminderMedia(type, ReminderMediaKind.VIDEO, uri) { media ->
+            importError = null
+            vm.importReminderMedia(type, ReminderMediaKind.VIDEO, uri) { result ->
                 importingVideo = false
-                if (media != null) {
-                    discardVideo(videoPath)
-                    videoPath = media.path
-                    videoName = media.name
-                } else {
-                    importFailed = true
+                when (result) {
+                    is ReminderMediaImport.Success -> {
+                        discardVideo(videoPath)
+                        videoPath = result.media.path
+                        videoName = result.media.name
+                    }
+                    ReminderMediaImport.UnsupportedFormat ->
+                        importError = "不支持的文件格式，请选择视频文件（mp4、3gp、mkv、webm、mov 等）"
+                    ReminderMediaImport.Failed ->
+                        importError = "导入失败，请换一个文件重试"
                 }
             }
         }
@@ -894,7 +905,7 @@ private fun ReminderContentDialog(
                     valueLabel = if (audioPath != null) (audioName ?: "已选择音频") else "未选择",
                     hasFile = audioPath != null,
                     busy = importingAudio,
-                    onPick = { audioPicker.launch(arrayOf("audio/*")) },
+                    onPick = { audioPicker.launch(arrayOf("*/*")) },
                     onRemove = {
                         discardAudio(audioPath)
                         audioPath = null
@@ -908,24 +919,25 @@ private fun ReminderContentDialog(
                     valueLabel = if (videoPath != null) (videoName ?: "已选择视频") else "未选择",
                     hasFile = videoPath != null,
                     busy = importingVideo,
-                    onPick = { videoPicker.launch(arrayOf("video/*")) },
+                    onPick = { videoPicker.launch(arrayOf("*/*")) },
                     onRemove = {
                         discardVideo(videoPath)
                         videoPath = null
                         videoName = null
                     },
                 )
-                if (importFailed) {
+                val error = importError
+                if (error != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "导入失败，请换一个文件重试",
+                        text = error,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.error,
                     )
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "音频会循环播放；视频会显示在灵动岛卡片中并循环播放，同时设置了音频时视频静音。不添加音频和视频时只提示文字，文字留空时使用默认文案。",
+                    text = "选择文件时可以浏览手机里的全部文档：音频支持 mp3、wav、m4a、aac、flac、ogg 等，视频支持 mp4、3gp、mkv、webm、mov 等，其他格式会提示不支持。音频会循环播放；视频会显示在灵动岛卡片中并循环播放，同时设置了音频时视频静音。不添加音频和视频时只提示文字，文字留空时使用默认文案。",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )

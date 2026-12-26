@@ -65,10 +65,11 @@ class ReminderOverlayService : Service() {
         showJob = scope.launch {
             val settings = app.container.settingsRepository.settings.first()
             val content = type.content(settings)
+            val text = type.resolveText(app, content)
             val notification = NotificationHelper.buildReminderNotification(
                 context = app,
                 type = type,
-                text = type.resolveText(app, content),
+                text = text,
                 silent = true,
                 ongoing = true,
                 fullScreen = false,
@@ -89,7 +90,7 @@ class ReminderOverlayService : Service() {
                 false
             }
             if (!started) {
-                stopSelf()
+                fallbackToNotification(app, type, text)
                 return@launch
             }
             showIsland(type, content, settings)
@@ -125,12 +126,20 @@ class ReminderOverlayService : Service() {
             getSystemService(WindowManager::class.java).addView(view, buildWindowParams())
         } catch (_: Exception) {
             owner.onDestroy()
-            stopSelf()
+            fallbackToNotification(app, type, type.resolveText(app, content))
             return
         }
         hostOwner = owner
         composeView = view
         activeType = type
+    }
+
+    // If the floating window cannot be shown, fall back to a regular high-priority notification
+    // instead of silently dropping the reminder.
+    private fun fallbackToNotification(app: GoodnightApp, type: ReminderType, text: String) {
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        NotificationHelper.showReminder(app, type, text)
+        stopSelf()
     }
 
     private fun buildWindowParams(): WindowManager.LayoutParams {

@@ -22,7 +22,12 @@ object ReminderActions {
         app.container.reminderScheduler.dismissNotification(type)
     }
 
+    /**
+     * Closes the popup without checking in. Today's fired mark is dropped as well, so a later
+     * re-arm of the same day (for example picking a later plan time) still shows a reminder.
+     */
     fun dismiss(app: GoodnightApp, type: ReminderType) {
+        app.container.reminderScheduler.clearFiredMark(type)
         app.container.reminderScheduler.dismissNotification(type)
     }
 }

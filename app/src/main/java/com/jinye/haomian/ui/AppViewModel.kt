@@ -18,7 +18,7 @@ import com.jinye.haomian.domain.SleepDay
 import com.jinye.haomian.domain.StatsCalculator
 import com.jinye.haomian.domain.StreakCalculator
 import com.jinye.haomian.domain.WeeklyStats
-import com.jinye.haomian.reminders.ImportedMedia
+import com.jinye.haomian.reminders.ReminderMediaImport
 import com.jinye.haomian.reminders.ReminderMediaKind
 import com.jinye.haomian.reminders.ReminderMediaStore
 import com.jinye.haomian.reminders.ReminderOverlayService
@@ -82,7 +82,7 @@ class AppViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val streak: StateFlow<Int> = combine(records, today) { list, day ->
-        val completed = list.filter { it.isComplete }.map { SleepDay.parse(it.sleepDay) }.toSet()
+        val completed = list.filter { it.isSuccess }.map { SleepDay.parse(it.sleepDay) }.toSet()
         StreakCalculator.currentStreak(completed, day)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
@@ -175,6 +175,7 @@ class AppViewModel(
     fun setBedTime(hour: Int, minute: Int) {
         viewModelScope.launch {
             settingsRepository.setBedTime(hour, minute)
+            reminderScheduler.clearFiredMark(ReminderType.BED)
             reminderScheduler.reschedule(ReminderType.BED)
         }
     }
@@ -182,6 +183,7 @@ class AppViewModel(
     fun setPhoneTime(hour: Int, minute: Int) {
         viewModelScope.launch {
             settingsRepository.setPhoneTime(hour, minute)
+            reminderScheduler.clearFiredMark(ReminderType.PHONE_DOWN)
             reminderScheduler.reschedule(ReminderType.PHONE_DOWN)
         }
     }
@@ -192,6 +194,7 @@ class AppViewModel(
                 ReminderType.BED -> settingsRepository.setBedReminderEnabled(enabled)
                 ReminderType.PHONE_DOWN -> settingsRepository.setPhoneReminderEnabled(enabled)
             }
+            if (enabled) reminderScheduler.clearFiredMark(type)
             if (!enabled) reminderScheduler.dismissNotification(type)
             reminderScheduler.reschedule(type)
         }
@@ -205,7 +208,7 @@ class AppViewModel(
         type: ReminderType,
         kind: ReminderMediaKind,
         uri: Uri,
-        onResult: (ImportedMedia?) -> Unit,
+        onResult: (ReminderMediaImport) -> Unit,
     ) {
         viewModelScope.launch { onResult(mediaStore.import(type, kind, uri)) }
     }

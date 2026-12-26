@@ -83,8 +83,8 @@ fun StatsScreen(vm: AppViewModel, backdrop: Backdrop) {
                 backdrop = backdrop,
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.CheckCircle,
-                label = "完整打卡",
-                value = stats.completedDays.toString(),
+                label = "打卡成功",
+                value = stats.successDays.toString(),
                 unit = "天",
             )
             StatCard(
@@ -132,7 +132,7 @@ fun StatsScreen(vm: AppViewModel, backdrop: Backdrop) {
             Spacer(Modifier.height(16.dp))
             if (stats.avgIntervalMinutes == null) {
                 Text(
-                    text = "完成每天两次打卡后，这里会显示上床到放下手机的间隔。",
+                    text = "同一天既记录了上床又记录了放下手机后，这里会显示两者的间隔。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary,
                 )
@@ -152,12 +152,12 @@ private fun WeekStrip(stats: WeeklyStats, today: LocalDate) {
         stats.days.forEach { day ->
             val isToday = day.date == today
             val circleColor = when {
-                day.complete -> palette.primary
+                day.success -> palette.primary
                 day.bedMinutes != null || day.phoneMinutes != null -> palette.primary.copy(alpha = 0.18f)
                 else -> palette.surfaceVariant.copy(alpha = 0.70f)
             }
             val contentColor = when {
-                day.complete -> palette.onPrimary
+                day.success -> palette.onPrimary
                 day.isFuture -> palette.textSecondary.copy(alpha = 0.45f)
                 isToday -> palette.primary
                 else -> palette.textPrimary
@@ -181,10 +181,10 @@ private fun WeekStrip(stats: WeeklyStats, today: LocalDate) {
                         .background(circleColor),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (day.complete) {
+                    if (day.success) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "已完成",
+                            contentDescription = "打卡成功",
                             tint = contentColor,
                             modifier = Modifier.size(18.dp),
                         )
@@ -199,7 +199,7 @@ private fun WeekStrip(stats: WeeklyStats, today: LocalDate) {
                 }
                 Spacer(Modifier.height(5.dp))
                 val dotColor = when {
-                    day.complete -> palette.primary
+                    day.success -> palette.primary
                     day.bedMinutes != null || day.phoneMinutes != null -> palette.tertiary
                     else -> Color.Transparent
                 }

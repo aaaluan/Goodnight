@@ -4,8 +4,8 @@
 
 - 应用名：今夜好眠
 - 包名：`com.jinye.haomian`
-- 版本：1.3.0（versionCode 4）
-- 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化；统一使用系统通知 / Android 16+ 系统灵动岛（实时更新 Live Updates / OPPO 流体云），不再包含自定义灵动岛；提醒音频走闹钟流并显式路由，连接耳机（有线 / USB / 蓝牙）时收进耳机播放
+- 版本：1.4.0（versionCode 5）
+- 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化，并兼容其他品牌 Android 16+ 系统灵动岛（ColorOS 流体云、小米超级岛、荣耀灵动胶囊、vivo 原子岛、三星 Now Bar 与原生 Live Updates）；统一使用系统通知 / 系统灵动岛，不再包含自定义灵动岛；提醒音频走闹钟流并显式路由，连接耳机（有线 / USB / 蓝牙）时收进耳机播放
 - 技术栈：Kotlin、Jetpack Compose、Material 3、MVVM、Room、DataStore、Coroutines + Flow、Navigation Compose、AlarmManager
 - 液态玻璃：基于开源库 [Kyant0/AndroidLiquidGlass（Backdrop）](https://github.com/Kyant0/AndroidLiquidGlass) 2.0.0：背景渐变作为 backdrop 图层，卡片、按钮、底部导航通过 `drawBackdrop` 实时模糊 + 折射 + 高光；Android 12 以下自动降级为半透明实色表面。
 
@@ -28,7 +28,8 @@ E:\Goodnight
 │   ├── reminders
 │   │   ├── ReminderType.kt          上床提醒 / 放下手机提醒 的频道、请求码、通知 ID；自定义文字留空时回落默认文案
 │   │   ├── ReminderMediaStore.kt    导入音频到应用私有目录 files/reminder_media（按 MIME 与扩展名校验格式）、删除旧文件
-│   │   ├── NotificationHelper.kt    唯一通知出口：通知渠道（上床 / 放下手机 / 系统灵动岛常驻渠道 island_live）、权限与实时更新判断、构建统一皮肤样式的提醒通知（Android 16+ 实时更新常驻可提升通知 / 普通高优先级通知、3 个动作按钮、删除意图、预览）
+│   │   ├── NotificationHelper.kt    唯一通知出口：通知渠道（上床 / 放下手机 / 系统灵动岛常驻渠道 island_live）、权限与实时更新判断、构建统一皮肤样式的提醒通知（Android 16+ 实时更新常驻可提升通知 / 普通高优先级通知、3 个动作按钮、删除意图、预览；三星附加 Now Bar extras、荣耀使用单色位图小图标）
+│   │   ├── SystemIsland.kt          各品牌系统灵动岛适配：识别 OPPO / 一加 / 真我、小米 / Redmi / POCO、荣耀、vivo、三星与原生 Android；按系统版本判断是否支持实时更新（Android 16+、三星 One UI 8.5+、小米 HyperOS 3+）；品牌灵动岛名称、ColorOS 流体云开关高亮 key、三星 Now Bar / 荣耀位图图标适配开关，纯逻辑可单测
 │   │   ├── ReminderAudioService.kt  短时前台服务（mediaPlayback）：到点立即以 USAGE_ALARM 循环播放自定义音频（最长 3 分钟），自身通知即提醒通知；连接耳机时通过 `setPreferredDevice` 把音频收进耳机；打卡 / 延迟 / 关闭后立即停止
 │   │   ├── HeadphoneRouting.kt      耳机输出选择：从当前输出设备中按优先级挑选耳机类设备（有线耳机 / USB 耳机 / USB DAC / BLE / A2DP / 助听器 / SCO），纯逻辑 `pickType` 可单测
 │   │   ├── ReminderScheduler.kt     AlarmManager 调度（setAlarmClock 闹钟式精确闹钟 + USE_EXACT_ALARM，降级 setAndAllowWhileIdle）、取消、按睡眠日去重、跳过已完成打卡、贪睡、后台开关；到点先排下一次再弹出
@@ -43,7 +44,7 @@ E:\Goodnight
 │       ├── theme\                   配色（暖白/米色/浅咖/夜间深色）、字体、圆角、动态渐变背景
 │       ├── components\              GlassCard、glassSurface、TimePickerDialog
 │       └── screens\                 HomeScreen / HistoryScreen / StatsScreen / SettingsScreen
-├── app\src\test\java\...            单元测试：SleepDayTest / StreakCalculatorTest / StatsCalculatorTest / HeadphoneRoutingTest
+├── app\src\test\java\...            单元测试：SleepDayTest / StreakCalculatorTest / StatsCalculatorTest / HeadphoneRoutingTest / SystemIslandTest
 ├── app\src\debug\AndroidManifest.xml 仅 debug 生效：临时导出提醒/开机接收器便于 adb 测试（release 不受影响）
 ├── keystore\goodnight-release.jks   发布签名（仅本机保留：keystore、keystore.properties、local.properties 均已被 .gitignore 忽略，不入库）
 └── gradle\gradle-wrapper.properties Gradle 9.5.0（腾讯云镜像）
@@ -74,13 +75,20 @@ E:\Goodnight
 - 打卡、延迟（10 分钟）或关闭提醒后，立即停止正在播放的音频并撤销对应通知，同时重排该提醒。
 - 点「关闭提醒」（或划掉通知，触发 `deleteIntent`）时不打卡也不贪睡，同时清除当天该提醒的「已发」标记：之后重新触发、把计划时间改到更晚的今天或重新打开提醒开关，都会再次正常弹出提醒；打开提醒开关时同样先清除已发标记再重排闹钟。
 
-### 4. 系统灵动岛（Android 16 实时更新 Live Updates / OPPO 流体云）—— 统一且唯一的灵动岛
+### 4. 系统灵动岛（Android 16+ 实时更新，兼容各品牌）—— 统一且唯一的灵动岛
 - 从 1.2.0 起不再包含任何自定义灵动岛（已整体删除悬浮窗胶囊 `ReminderOverlayService`、锁屏全屏灵动岛 `ReminderIslandActivity` 与 Compose 卡片 `ui/reminder/ReminderIsland`，以及「显示在其他应用上层」「全屏通知」权限和对应设置开关），提醒只走系统通知 / 系统灵动岛。
-- 当 Android 16 及以上、用户允许本应用发布「实时更新 / 流体云」（`NotificationManagerCompat.canPostPromotedNotifications()` 为 true）且应用内「系统灵动岛」开关打开、常驻渠道未被禁用时，到点提醒的**同一条通知**直接以实时更新（Live Updates）形式发出：常驻（`ongoing`）、`setRequestPromotedOngoing(true)` 请求提升、`setShortCriticalText(标题)` 作为状态栏胶囊文字、标准 `BigTextStyle`、`contentTitle`、`onlyAlertOnce`、`setShowWhen(false)`，走独立无声低优先级渠道「系统灵动岛提醒」（`island_live`，`IMPORTANCE_LOW`、无声音无振动、无角标），并在清单中声明普通权限 `POST_PROMOTED_NOTIFICATIONS`。满足官方对可提升通知的全部要求（无自定义 RemoteViews、非组摘要、不着色、有标题、渠道高于 `IMPORTANCE_MIN`）。
+- 当系统支持实时更新灵动岛（Android 16 及以上，且非三星 One UI 8.0 及更早 / 小米 HyperOS 2 及更早）、用户允许本应用发布「实时更新」（`NotificationManagerCompat.canPostPromotedNotifications()` 为 true）且应用内「系统灵动岛」开关打开、常驻渠道未被禁用时，到点提醒的**同一条通知**直接以实时更新（Live Updates）形式发出：常驻（`ongoing`）、`setRequestPromotedOngoing(true)` 请求提升、`setShortCriticalText(标题)` 作为状态栏胶囊文字、标准 `BigTextStyle`、`contentTitle`、`onlyAlertOnce`、`setShowWhen(false)`，走独立无声低优先级渠道「系统灵动岛提醒」（`island_live`，`IMPORTANCE_LOW`、无声音无振动、无角标），并在清单中声明普通权限 `POST_PROMOTED_NOTIFICATIONS`。满足官方对可提升通知的全部要求（无自定义 RemoteViews、非组摘要、不着色、有标题、渠道高于 `IMPORTANCE_MIN`）。
 - ColorOS 16+ 的「流体云」完整实现了这套 API：系统状态栏胶囊与锁屏 / 通知栏实时卡片由系统绘制；通知标题为「上床提醒 / 放下手机提醒」，正文为自定义文字（留空用默认文案），并带三个动作按钮「我已上床 / 我放下手机了」（写入打卡）、「10 分钟后再提醒」（贪睡）与「关闭提醒」（不打卡，清除已发标记），由 `ReminderReceiver` 的 `ACTION_CHECK_IN` / `ACTION_SNOOZE` / `ACTION_DISMISS` 处理；用户划掉通知时由 `setDeleteIntent`（`ACTION_DISMISS`）同步清除已发标记。胶囊颜色使用应用主色（浅色 `#FFB08968` / 深色 `#FFDDBE9F`，`setColor`），小图标为月亮 `ic_stat_moon`，大图标为应用启动图标，形成与应用一致的皮肤。
 - 点通知（或展开后的灵动岛卡片）即打开应用并**直接回到首页**（`MainActivity.reminderIntent` → `EXTRA_OPEN_HOME` → `AppViewModel.requestHome()` → `AppRoot` 导航到首页），同时关闭该提醒（清除已发标记、撤销通知、停止音频）。
-- 生效条件不满足（Android 15 及以下，或系统未允许实时更新，或开关关闭）时，自动降级为对应提醒渠道（`bed_reminder` / `phone_reminder`，`IMPORTANCE_HIGH`）的普通高优先级通知——同一套皮肤与内容、同一组动作按钮、同样点按打开首页，因此不会漏提醒。Android 15 及以下不显示「系统灵动岛」开关。
-- 关于「应用内不弹胶囊」：ColorOS 默认在来源应用处于前台时不显示流体云胶囊（系统策略，第三方应用无法绕过；参考 ColorOS 增强模块中「前台应用内保留流体云胶囊」这类需额外授权的选项）。因此在应用内到点时，提醒会以**通知 + 立即自动播放提示音频**的方式准时送达，离开应用后即恢复为流体云胶囊 / 通知。OPPO Reno14（ColorOS 17）真机上的流体云表现待实测。
+- 生效条件不满足（Android 15 及以下，或三星 One UI 8.0 及更早、小米 HyperOS 2 及更早等没有实时更新入口的系统，或系统未允许实时更新，或开关关闭）时，自动降级为对应提醒渠道（`bed_reminder` / `phone_reminder`，`IMPORTANCE_HIGH`）的普通高优先级通知——同一套皮肤与内容、同一组动作按钮、同样点按打开首页，因此不会漏提醒。
+- **多品牌兼容（1.4.0）**：Android 16+ 的「实时更新」是唯一对未申请厂商白名单的个人应用可用的跨品牌灵动岛通道；各品牌私有通道（小米焦点通知 / 超级岛 `miui.focus.param`、vivo 原子通知、荣耀灵动胶囊 API、OPPO 流体云专用通道）都需要企业资质、白名单或商务审批（华为实况窗仅 HarmonyOS NEXT），无法在个人应用中使用。`SystemIsland` 识别当前品牌并做对应适配：
+  - **OPPO / 一加 / 真我（ColorOS 16+ 流体云）**：每应用的「实时活动 / 流体云」开关默认关闭，`canPostPromotedNotifications()` 为 false；设置页「系统灵动岛」开关会提示并跳转系统设置，ColorOS 通知页额外携带 `:settings:fragment_args_key = "shown_as_live_alert_enable_key"` 直接定位并高亮该开关。
+  - **小米 / Redmi / POCO（HyperOS 3+ 超级岛）**：普通 promoted 常驻通知即可上岛（岛上显示小图标 + `shortCriticalText`，本应用已设置提醒标题）；HyperOS 2 及更早没有实时更新入口，判定为不支持。`miui.focus.param` 需要小米 APP_ID + 签名鉴权，未申请时系统按普通 promoted 通知处理，因此不附加。
+  - **荣耀（MagicOS 10+ 灵动胶囊）**：普通 promoted 通知即可上岛，无需开关；但荣耀岛上非位图小图标会被画成灰色，所以荣耀机型上实时更新通知的小图标改用 24dp 单色位图（月亮矢量按通知强调色 `#FFB08968` 着色绘制并缓存），在状态栏 / 岛上保持应用配色。
+  - **vivo（OriginOS 6+ 原子岛）**：普通 promoted 通知即可上岛；vivo 的 SuperX 私有 extras 只用于让岛自己走秒倒计时，本应用是静态提醒不需要，因此不附加。
+  - **三星（One UI 8.5+ Now Bar）**：One UI 8.5（Android 16 QPR2）起普通 promoted 通知默认不上岛；实时更新通知额外附带 `android.ongoingActivityNoti.automation = true` 与 `android.ongoingActivityNoti.automationPackage = 包名` 两个 extras 打开 Now Bar（不加 `android.ongoingActivityNoti.style`，它会抵消该绕过）。One UI 8.0 及更早（含止步 8.0 的 S22 / Z Fold4 等）系统不提升任何通知，判定为不支持并直接走通知栏 + 提示音。三星上应用在前台时 Now Bar 条目处于 Pending 状态，回到桌面后才显示，属系统行为。
+  - **原生 Android 16+ / Pixel 等**：标准实时更新即可，无需额外处理。
+- 关于「应用内不弹胶囊」：ColorOS 默认在来源应用处于前台时不显示流体云胶囊（系统策略，第三方应用无法绕过；参考 ColorOS 增强模块中「前台应用内保留流体云胶囊」这类需额外授权的选项）。因此在应用内到点时，提醒会以**通知 + 立即自动播放提示音频**的方式准时送达，离开应用后即恢复为流体云胶囊 / 通知。OPPO Reno14（ColorOS 17）与其他品牌真机上的灵动岛表现待实测。
 
 ### 5. 自定义提醒内容（文字 / 音频）
 - 设置页「睡前提醒」每项下方有「自定义内容」入口，可为上床提醒、放下手机提醒分别设置：
@@ -120,13 +128,13 @@ E:\Goodnight
 ### 10. 设置页与底部导航
 - 底部导航为居中的 iOS 风格液态玻璃悬浮胶囊：四个入口（首页 / 历史 / 统计 / 设置）均为图标 + 文字，选中项有独立的胶囊高亮滑片（弹簧动画在各项间滑动）、图标弹跳放大与配色过渡，胶囊带模糊、折射与柔和阴影。
 - 睡前提醒：每项为「开关 + 当前时间与提示文案（自定义文字或默认文案）+ 红字警告（通知 / 后台被关闭时提醒）+ 自定义内容入口（显示文字摘要与音频标记）」，备注说明提醒时间跟随首页「今日计划」。
-- 「权限与后台」五个入口（Android 16+ 另有「系统灵动岛」开关）都支持在应用内直接开启和关闭，关闭立即生效、打开缺少系统权限时自动引导授权，从系统设置返回（ON_RESUME）自动刷新系统权限状态：
+- 「权限与后台」四个开关（通知权限、系统灵动岛、闹钟和提醒、后台运行）与「自启动」跳转行都支持在应用内直接开启和关闭，关闭立即生效、打开缺少系统权限时自动引导授权，从系统设置返回（ON_RESUME）自动刷新系统权限状态；「系统灵动岛」行在所有系统上都会显示，不支持的机型显示为灰色关闭态并说明原因：
   - 通知权限（总开关）：开启时副标题「已开启，到点会弹出提醒通知并自动播放提示音频」；关闭后到点不弹灵动岛也不发通知（闹钟保留），提示「已关闭提醒通知，不再弹出任何提醒」；打开时若无通知权限则请求授权或跳系统设置。
-  - 系统灵动岛（仅 Android 16+ 显示，默认开）：副标题按状态显示「已开启，提醒会显示在系统灵动岛（实时更新 / 流体云）」/「需要允许「实时更新 / 流体云」才能显示在系统灵动岛」/「已关闭，提醒改用通知栏显示」。打开时若系统尚未允许本应用发布实时更新，会提示「请在系统设置中为本应用允许「实时更新 / 流体云」」并跳转系统「实时更新 / 流体云」设置页（`Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`）；关闭时提示「已关闭系统灵动岛，提醒改用通知栏显示」。
+  - 系统灵动岛（默认开，按品牌显示灵动岛名称）：已开启 / 需要开启时副标题为「已开启，提醒会显示在系统灵动岛（流体云 / 超级岛 / 灵动胶囊 / 原子岛 / Now Bar / 实时更新）」或「需要为本应用开启「实时更新」，提醒才能显示在系统灵动岛（…）」；打开时若系统尚未允许本应用发布实时更新，会提示「请在系统设置中为本应用开启「实时更新 / …」」并跳转系统实时更新设置页（依次尝试 `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`、`android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS`，ColorOS 额外携带 `:settings:fragment_args_key = "shown_as_live_alert_enable_key"` 高亮开关，找不到页面时回落到带同样高亮的应用通知设置页）；关闭时提示「已关闭系统灵动岛，提醒改用通知栏显示」。不支持实时更新时该行禁用并显示「当前系统（Android N）不支持实时更新，提醒会通过通知栏和提示音送达」（三星 One UI 8.0 及更早显示「当前 One UI 版本不支持实时更新…」）。
   - 闹钟和提醒：关闭后立即改用非精确闹钟（可能延迟几分钟到 1 小时）；打开时若未允许则跳转系统「闹钟和提醒」页（Android 13+ 因 `USE_EXACT_ALARM` 安装即授予，默认已开启）。
   - 后台运行：打开时若未忽略电池优化则弹出系统「要允许应用一直在后台运行吗？」弹窗；关闭后立即取消全部闹钟、贪睡失效，到点不会弹出提醒。
-  - 自启动（链接行，无开关）：说明「OPPO / 一加 / 真我 需允许自启动，划掉后台后仍能准时收到提醒；点击前往系统设置」，点击依次尝试 ColorOS 自启动管理页（`com.coloros.safecenter`、`com.oppo.safe` 的已知组件），都不可用时回落到系统「应用信息」页；均失败时提示「未找到自启动设置页，请在系统设置中允许「今夜好眠」自启动」。
-  - 底部注明：以上开关可直接开启或关闭、缺权限时引导授权；到点后提醒以系统灵动岛（Android 16+ 实时更新 / OPPO 流体云）或通知栏弹出并自动循环播放自定义提示音频；OPPO / ColorOS 建议同时开启「流体云」（设置 > 通知 > 流体云）、「自启动」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），划掉后台后仍能准时收到提醒；并如实说明「在应用内时，ColorOS 默认不会显示流体云胶囊，提醒会通过通知和提示音送达」。
+  - 自启动（链接行，无开关）：说明「OPPO / 一加 / 真我 / 小米 / vivo 等需允许自启动和后台运行，划掉后台后仍能准时收到提醒；点击前往系统设置」，点击依次尝试 ColorOS 自启动管理页（`com.coloros.safecenter`、`com.oppo.safe` 的已知组件），都不可用时回落到系统「应用信息」页；均失败时提示「未找到自启动设置页，请在系统设置中允许「今夜好眠」自启动」。
+  - 底部注明：以上开关可直接开启或关闭、缺权限时引导授权；到点后提醒以系统灵动岛或通知栏弹出并自动循环播放自定义提示音频；系统灵动岛使用 Android 16+「实时更新」标准，列出 OPPO / 一加 / 真我（ColorOS 16+ 流体云，每应用开关默认关闭需手动开启）、小米 / Redmi / POCO（HyperOS 3+ 超级岛）、荣耀（MagicOS 10+ 灵动胶囊）、vivo（OriginOS 6+ 原子岛）、三星（One UI 8.5+ Now Bar）与原生 Android 16+，并说明 Android 15 及以下或未实现实时更新的系统没有第三方灵动岛入口、提醒以高优先级通知和提示音频送达；同时保留 ColorOS 的「流体云」「自启动」「后台运行」建议与「在应用内时，ColorOS 默认不会显示流体云胶囊，提醒会通过通知和提示音送达」的如实说明。
   - 已移除的旧设置项：「灵动岛悬浮提醒」「锁屏全屏提醒」开关及相关悬浮窗 / 全屏通知授权跳转随自定义灵动岛一并删除。
 - 主题切换：跟随系统 / 浅色 / 深色（暖白米色浅咖 / 柔和深色夜间主题）；首页右上角月亮按钮可一键在浅色与深色之间直接切换，与设置页双向同步。
 - 清除本地数据：两次确认弹窗后清空 Room、DataStore、已发提醒与贪睡状态、自定义提醒音频文件与所有闹钟。
@@ -165,11 +173,12 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 
 ## 测试结果
 
-### 单元测试（`gradle :app:testDebugUnitTest`，29 项全部通过）
+### 单元测试（`gradle :app:testDebugUnitTest`，42 项全部通过）
 - `SleepDayTest`（5 项）：04:00 睡眠日分界、凌晨时间归属前一天、`instantFor` 把凌晨时间落到次日、日期格式化/解析往返等。
 - `StreakCalculatorTest`（8 项）：只有完成上床打卡的日期才进入成功集合、同一天不重复计入、中断后重算、今天未完成时不打断连续天数等。
 - `StatsCalculatorTest`（8 项）：本周范围（周一起）、跨午夜时间平均（22:30 与 00:30 平均为 23:30）、只完成上床打卡即算打卡成功、只记录放下手机不算成功、删除放下手机保留成功仅少间隔、删除上床减少成功天数、间隔下限为 0、只统计本周等。
 - `HeadphoneRoutingTest`（8 项，1.3.0 新增）：只有扬声器 / 空列表返回 null（走默认路由）、有线耳机优先于扬声器、无有线时选蓝牙 A2DP、有线耳机优先于 USB 与蓝牙、USB 耳机 / USB DAC 作为有线替代、BLE 耳机优先于 A2DP、SCO 兜底。
+- `SystemIslandTest`（13 项，1.4.0 新增）：OPPO / 一加 / 真我、小米 / Redmi / POCO（大小写不敏感）、荣耀 / vivo / 三星 / 其他品牌识别；Android 16 以下所有品牌均不支持；原生 Android 16 由 `canPostPromotedNotifications()` 决定 SUPPORTED / NEEDS_USER_SWITCH；ColorOS 在未允许前为 NEEDS_USER_SWITCH；三星 One UI 8.0 永不提升、8.5 / 9.0 可提升、版本号缺失时交给平台判断；小米 HyperOS 2 无灵动岛、HyperOS 3 可提升；各品牌灵动岛名称；Only-on brand 适配项（三星 Now Bar extras、荣耀位图小图标、ColorOS 高亮 key）。
 
 ### 模拟器实测（MuMu 模拟器，Android 15 / API 35，900×1600 竖屏）
 > 手边没有 OPPO Reno14 / ColorOS 17 真机，以下均为在模拟器上实际点击、查看界面与 `dumpsys alarm / notification` 核对的结果；release 包也单独安装复测了主流程与权限流程。
@@ -291,15 +300,19 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 | Release 包（1.3.0 / versionCode 4，R8 压缩 + v2 签名全新安装）：`dumpsys package` 显示 versionName=1.3.0、`USE_EXACT_ALARM: granted=true`；设置 → 关于显示「版本 1.3.0」；自定义内容对话框提示文案含耳机说明；导入 night.wav → 预览提醒 → logcat `ReminderAudio: no headphone output; default routing`（release 也保留该日志）+ `ReminderAudioService foregroundId=11001` + `MediaPlayer piid:343 state:started usage=USAGE_ALARM deviceIds:[2]`；保存后预览清零 | 通过 |
 | Release 包**应用内**真实到点（17:20，自定义音频 night.wav，前台停在首页）：17:20:00.008 `Background started FGS: Allowed ... code:PROC_STATE_TOP`（targetSdkVersion=37），17:20:00.030 `ReminderAudio: no headphone output; default routing`，通知 2001 + 前台服务 `foregroundId=2001 types=0x2` + `MediaPlayer piid:351 state:started usage=USAGE_ALARM deviceIds:[2]` 同时出现，状态栏出现月亮图标；点首页「我已经上床了」打卡 → 通知 / 服务 / 播放清零，上床闹钟重排到 2026-12-28 17:20:00 | 通过 |
 | 戴耳机路由（1.3.0 新增）：MuMu 模拟器只暴露 `speaker(2)` 输出、`cmd audio` 无连接耳机模拟命令，耳机路由分支无法在模拟器上执行；由 `HeadphoneRoutingTest` 8 项单测覆盖选择优先级，`setPreferredDevice` 调用顺序与生效链路在 AOSP 源码核实，真机戴耳机实测待做（见「已知问题」） | 单测通过 / 真机待实测 |
+| 1.4.0 设置页（release，API 35）：「权限与后台」显示常驻的「系统灵动岛」行——灰色禁用图标与开关，副标题「当前系统（Android 35）不支持实时更新，提醒会通过通知栏和提示音送达」；点击禁用的开关无反应、不跳转（`ResumedActivity` 仍为 `MainActivity`）；「自启动」行副标题更新为「OPPO / 一加 / 真我 / 小米 / vivo 等需允许自启动和后台运行，划掉后台后仍能准时收到提醒；点击前往系统设置」；底部说明更新为 Android 16+ 各品牌实时更新标准（ColorOS 16+ 流体云、小米 / Redmi / POCO HyperOS 3+ 超级岛、荣耀 MagicOS 10+ 灵动胶囊、vivo OriginOS 6+ 原子岛、三星 One UI 8.5+ Now Bar、原生 Android 16+）与 Android 15 及以下回落说明 | 通过 |
+| Release 包（1.4.0 / versionCode 5，R8 压缩 + v2 签名，覆盖安装自 1.3.0 保留数据）：`dumpsys package` 显示 `versionCode=5` / `versionName=1.4.0`；设置 → 关于显示「版本 1.4.0」；原有上床提醒 17:20 + 自定义音频 night.wav + 后台运行白名单保留，精确闹钟仍为 2026-12-28 17:20:00（`exactAllowReason=policy_permission`）；自定义内容对话框提示音频 night.wav 保留 → 点「预览提醒」→ 通知 11001（`channel=bed_reminder`、小图标为矢量资源 `ic_stat_moon`、`color=0xffb08968`、动作「关闭预览」）出现在通知栏并显示暖咖色月亮小图标，前台服务 `ReminderAudioService` + logcat `ReminderAudio: no headphone output; default routing` 立即播放；点「取消」后通知 / 服务 / 播放清零；`island_live` 渠道（IMPORTANCE_LOW=2、无声无振动无角标）与新的多品牌描述仍在 | 通过 |
+| 多品牌灵动岛适配（1.4.0）：`SystemIslandTest` 13 项单测覆盖品牌识别（OPPO / 一加 / 真我、小米 / Redmi / POCO、荣耀、vivo、三星、其他）、Android 16 以下均不支持、三星 One UI 8.0 不支持 / 8.5 与 9.0 支持、HyperOS 2 不支持 / 3 支持、ColorOS 未允许时为 NEEDS_USER_SWITCH、各品牌灵动岛名称、三星 Now Bar extras / 荣耀位图小图标 / ColorOS 高亮 key 仅对对应品牌生效；MuMu 模拟器（Android 15 / API 35）只验证了不支持提示与回落路径，三星 One UI 8.5+、小米 HyperOS 3+、荣耀 MagicOS 10、vivo OriginOS 6、OPPO ColorOS 16+ 真机上的系统灵动岛展示均未实测（见「已知问题」） | 单测通过 / 真机待实测 |
 
-测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，round-8 `221-r8-home-fresh.png` … `259-r8-release-about.png`，round-9 `260-r9-home-fresh.png` … `273-r9-release-about.png`，均未入库）。
+测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，round-8 `221-r8-home-fresh.png` … `259-r8-release-about.png`，round-9 `260-r9-home-fresh.png` … `273-r9-release-about.png`，round-10 `274-r10-release-settings-top.png` … `278-r10-release-preview-shade.png`，均未入库）。
 
 ## 已知问题与系统权限限制说明
 
-- **系统灵动岛（Android 16+ 实时更新 / OPPO 流体云）**：1.2.0 起所有提醒统一走系统通知 / 系统灵动岛。本地 MuMu 模拟器为 Android 15（API 35），无法实际弹出 Android 16 实时更新胶囊，只验证了 `island_live` 渠道创建与「通知 + 立即自动播放音频 + 动作按钮 + 点按回首页」的完整链路（与实时更新共用同一套构建代码，仅渠道与 `setRequestPromotedOngoing(true)` / `setShortCriticalText` 分支不同）；OPPO Reno14（ColorOS 17）真机上的流体云胶囊展示、展开卡片与按钮待实测。ColorOS 默认关闭第三方应用的流体云：需在「设置 > 通知 > 流体云」中为本应用开启（或从设置页「系统灵动岛」开关一键跳转）。
+- **系统灵动岛（Android 16+ 实时更新 / 各品牌灵动岛）**：1.2.0 起所有提醒统一走系统通知 / 系统灵动岛。本地 MuMu 模拟器为 Android 15（API 35），无法实际弹出 Android 16 实时更新胶囊，只验证了 `island_live` 渠道创建与「通知 + 立即自动播放音频 + 动作按钮 + 点按回首页」的完整链路（与实时更新共用同一套构建代码，仅渠道与 `setRequestPromotedOngoing(true)` / `setShortCriticalText` 分支不同）；OPPO Reno14（ColorOS 17）真机上的流体云胶囊展示、展开卡片与按钮待实测。ColorOS 默认关闭第三方应用的流体云：需在「设置 > 通知 > 流体云」中为本应用开启（或从设置页「系统灵动岛」开关一键跳转，1.4.0 起带高亮定位参数）。
+- **多品牌灵动岛兼容（1.4.0）的验证边界**：各品牌适配规则来自 `tigerduck-app/live-updates-compat` 的真机实测记录与社区适配文档（三星 Now Bar extras、荣耀位图小图标、ColorOS 高亮 key、One UI 8.0 / HyperOS 2 无入口等），本机只有 MuMu 模拟器（Android 15 / API 35），没有三星 One UI 8.5+、小米 HyperOS 3+、荣耀 MagicOS 10、vivo OriginOS 6 或 OPPO ColorOS 16+ 真机，**这些品牌的真机灵动岛效果均未实测**；单元测试覆盖了品牌识别、版本门槛与各品牌专属适配项，模拟器验证了 Android 15 上「系统灵动岛」行禁用提示与提醒回落路径。另外：Android 16 以下（以及三星 One UI 8.0 及更早、小米 HyperOS 2 及更早）没有第三方可用的系统灵动岛入口——小米焦点通知 / 超级岛、vivo 原子通知、荣耀灵动胶囊、OPPO 流体云专用通道均需企业资质 / 白名单 / 商务审批，本应用不会要求这些权限，提醒会以高优先级通知 + 提示音频送达。一加 / 真我 / Redmi / POCO 按与 OPPO / 小米同系统处理，未单独实测。
 - **应用内不显示流体云胶囊**：ColorOS 默认在来源应用处于前台时不显示流体云胶囊，这是系统策略，第三方应用无法绕过。因此应用内到点时，提醒通过通知栏通知 + 立即自动循环播放的提示音频送达（不需要点击）；离开应用后系统会正常显示胶囊 / 通知。这是与「微信级」体验唯一的已知系统级差异。
 - **杀后台后能否送达取决于 ColorOS 自启动与后台策略**：原生 Android 上 `setAlarmClock` 闹钟 + `USE_EXACT_ALARM` 可保证进程被杀后仍准点唤醒（已在模拟器验证）；但 ColorOS 会额外拦截被划掉应用的自启动与后台行为，首次安装后请在「设置 > 应用 > 自启动」允许「今夜好眠」（设置页「自启动」行可一键跳转）并允许「后台运行」（设置页开关），否则划掉后台后可能收不到提醒。强行停止（系统设置里的「强行停止」）会清空全部闹钟并禁止广播直到再次打开应用，任何应用（包括微信）都无法绕过。
-- **真机未验证**：整套实测在 MuMu 模拟器（Android 15 / API 35）上完成，没有 OPPO Reno14 / ColorOS 17 真机。ColorOS 的后台管理比原生 Android 更严格，首次在真机安装后建议按设置页提示，在「应用耗电管理」里允许自启动和后台运行，并保持「闹钟和提醒」「通知权限」「流体云」开启。
+- **真机未验证**：整套实测在 MuMu 模拟器（Android 15 / API 35）上完成，没有 OPPO Reno14 / ColorOS 17 真机，也没有其他品牌 Android 16+ 真机。ColorOS 的后台管理比原生 Android 更严格，首次在真机安装后建议按设置页提示，在「应用耗电管理」里允许自启动和后台运行，并保持「闹钟和提醒」「通知权限」「流体云」开启；其他品牌（小米 HyperOS 3+、荣耀 MagicOS 10+、vivo OriginOS 6+、三星 One UI 8.5+）同样建议允许自启动与后台运行、保持通知权限开启。
 - **通知权限**（Android 13+ 默认关闭）：未授权期间提醒不会出现。打开提醒开关时会请求授权；若已在系统里永久拒绝，会提示去系统设置开启。
 - **精确闹钟 / 闹钟和提醒**：Android 13+ 使用 `USE_EXACT_ALARM`（安装即自动授予、用户不可撤销），「闹钟和提醒」默认已开启，无需手动授权；关闭应用内「闹钟和提醒」开关后自动降级为 `setAndAllowWhileIdle`（系统可能延迟数分钟到 1 小时）并显示红字提示。Android 12/12L 使用 `SCHEDULE_EXACT_ALARM`（可被撤销），未允许时同样降级，打开开关会跳转系统授权页。
 - **提醒前台服务**：`ReminderAudioService` 以 `mediaPlayback` 类型前台服务运行，负责把提醒通知置为前台并循环播放闹钟音频，最长 180 秒后自动停止播放（`STOP_FOREGROUND_DETACH` 保留通知），`onDestroy` 兜底移除前台通知。Android 17（API 37）要求后台音频前台服务具备 while-in-use 能力，但应用拥有精确闹钟权限且播放 `USAGE_ALARM` 音频流时豁免；打卡、延迟或关闭提醒后服务立即停止。

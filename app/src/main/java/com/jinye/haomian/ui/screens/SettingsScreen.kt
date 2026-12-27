@@ -97,6 +97,7 @@ import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.reminders.NotificationHelper
 import com.jinye.haomian.reminders.ReminderMediaImport
 import com.jinye.haomian.reminders.ReminderType
+import com.jinye.haomian.reminders.SystemIsland
 import com.jinye.haomian.ui.AppViewModel
 import com.jinye.haomian.ui.components.GlassCard
 import com.jinye.haomian.ui.theme.LocalGoodnightPalette
@@ -122,8 +123,12 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
     val notificationGranted = remember(refreshTick) { NotificationHelper.hasNotificationPermission(context) }
     val exactAlarmAllowed = remember(refreshTick) { canScheduleExactAlarms(context) }
     val ignoringBattery = remember(refreshTick) { isIgnoringBatteryOptimizations(context) }
-    val systemIslandSupported = Build.VERSION.SDK_INT >= 36
+    val islandFacts = SystemIsland.current
+    val islandBrand = SystemIsland.currentBrand
+    val islandName = SystemIsland.islandName(islandBrand)
     val systemIslandAllowed = remember(refreshTick) { NotificationHelper.canPostPromotedNotifications(context) }
+    val systemIslandSupport = SystemIsland.support(islandFacts, systemIslandAllowed)
+    val systemIslandUsable = systemIslandSupport != SystemIsland.Support.UNSUPPORTED
 
     var enableTarget by remember { mutableStateOf<ReminderType?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -274,35 +279,45 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
                 },
             )
             HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
-            if (systemIslandSupported) {
-                CapabilityRow(
-                    icon = Icons.Outlined.Bolt,
-                    title = "系统灵动岛",
-                    subtitle = when {
-                        !settings.systemIslandEnabled -> "已关闭，提醒改用通知栏显示"
-                        systemIslandAllowed -> "已开启，提醒会显示在系统灵动岛（实时更新 / 流体云）"
-                        else -> "需要允许「实时更新 / 流体云」才能显示在系统灵动岛"
-                    },
-                    checked = settings.systemIslandEnabled && systemIslandAllowed,
-                    onCheckedChange = { checked ->
-                        if (checked) {
-                            vm.setSystemIslandEnabled(true)
-                            if (systemIslandAllowed) {
-                                onMessage("已开启系统灵动岛")
-                            } else {
-                                onMessage("请在系统设置中为本应用允许「实时更新 / 流体云」")
-                                openPromotedNotificationSettings(context)
-                            }
+            CapabilityRow(
+                icon = Icons.Outlined.Bolt,
+                title = "系统灵动岛",
+                subtitle = when (systemIslandSupport) {
+                    SystemIsland.Support.UNSUPPORTED -> if (islandBrand == SystemIsland.Brand.SAMSUNG) {
+                        "当前 One UI 版本不支持实时更新，提醒会通过通知栏和提示音送达"
+                    } else {
+                        "当前系统（Android ${islandFacts.sdkInt}）不支持实时更新，提醒会通过通知栏和提示音送达"
+                    }
+                    SystemIsland.Support.SUPPORTED -> if (settings.systemIslandEnabled) {
+                        "已开启，提醒会显示在系统灵动岛（$islandName）"
+                    } else {
+                        "已关闭，提醒改用通知栏显示"
+                    }
+                    SystemIsland.Support.NEEDS_USER_SWITCH -> if (settings.systemIslandEnabled) {
+                        "需要为本应用开启「实时更新」，提醒才能显示在系统灵动岛（$islandName）"
+                    } else {
+                        "已关闭，提醒改用通知栏显示"
+                    }
+                },
+                checked = systemIslandUsable && settings.systemIslandEnabled && systemIslandAllowed,
+                enabled = systemIslandUsable,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        vm.setSystemIslandEnabled(true)
+                        if (systemIslandAllowed) {
+                            onMessage("已开启系统灵动岛（$islandName）")
                         } else {
-                            vm.setSystemIslandEnabled(false)
-                            onMessage("已关闭系统灵动岛，提醒改用通知栏显示")
+                            onMessage("请在系统设置中为本应用开启「实时更新 / $islandName」")
+                            openPromotedNotificationSettings(context, islandBrand)
                         }
-                    },
-                )
-                HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
-            }
+                    } else {
+                        vm.setSystemIslandEnabled(false)
+                        onMessage("已关闭系统灵动岛，提醒改用通知栏显示")
+                    }
+                },
+            )
+            HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
                 CapabilityRow(
                     icon = Icons.Outlined.Alarm,
                     title = "闹钟和提醒",
@@ -357,7 +372,7 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             SettingsLinkRow(
                 icon = Icons.Outlined.Autorenew,
                 title = "自启动",
-                subtitle = "OPPO / 一加 / 真我 需允许自启动，划掉后台后仍能准时收到提醒；点击前往系统设置",
+                subtitle = "OPPO / 一加 / 真我 / 小米 / vivo 等需允许自启动和后台运行，划掉后台后仍能准时收到提醒；点击前往系统设置",
                 onClick = {
                     if (!openAutoStartSettings(context)) {
                         onMessage("未找到自启动设置页，请在系统设置中允许「今夜好眠」自启动")
@@ -365,7 +380,9 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
                 },
             )
             Text(
-                text = "以上开关都可以直接在这里开启或关闭，关闭后立即生效；打开时若缺少系统权限，会引导你前往系统设置授权。到点后提醒会以系统灵动岛（Android 16 及以上实时更新 / OPPO 流体云）或通知栏弹出，并自动循环播放自定义提示音频。OPPO / ColorOS 建议同时开启「流体云」（设置 > 通知 > 流体云）、「自启动」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），划掉后台后仍能准时收到提醒；在应用内时，ColorOS 默认不会显示流体云胶囊，提醒会通过通知和提示音送达。",
+                text = "以上开关都可以直接在这里开启或关闭，关闭后立即生效；打开时若缺少系统权限，会引导你前往系统设置授权。到点后提醒会以系统灵动岛或通知栏弹出，并自动循环播放自定义提示音频。\n\n" +
+                    "系统灵动岛使用 Android 16 及以上系统的「实时更新」标准：OPPO / 一加 / 真我（ColorOS 16+ 流体云，需在系统设置中为本应用开启「实时活动 / 流体云」开关，默认关闭）、小米 / Redmi / POCO（HyperOS 3+ 超级岛）、荣耀（MagicOS 10+ 灵动胶囊）、vivo（OriginOS 6+ 原子岛）、三星（One UI 8.5+ Now Bar）以及原生 Android 16+ 都会显示；Android 15 及以下或未实现实时更新的系统没有第三方灵动岛入口，提醒会以高优先级通知和提示音频送达。\n\n" +
+                    "ColorOS 建议同时开启「流体云」（设置 > 通知 > 流体云）、「自启动」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），划掉后台后仍能准时收到提醒；在应用内时，ColorOS 默认不会显示流体云胶囊，提醒会通过通知和提示音送达。",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary,
                 modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
@@ -715,28 +732,39 @@ private fun CapabilityRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val palette = LocalGoodnightPalette.current
+    val badgeTint = when {
+        !enabled -> palette.textSecondary
+        checked -> palette.success
+        else -> palette.primary
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIconBadge(
             icon = icon,
-            tint = if (checked) palette.success else palette.primary,
-            background = if (checked) palette.success.copy(alpha = 0.15f) else palette.primary.copy(alpha = 0.15f),
+            tint = badgeTint,
+            background = badgeTint.copy(alpha = 0.15f),
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (enabled) palette.textPrimary else palette.textSecondary,
+            )
             Spacer(Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
         }
         Spacer(Modifier.width(8.dp))
         Switch(
-            checked = checked,
+            checked = checked && enabled,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = goodnightSwitchColors(),
         )
     }
@@ -1063,9 +1091,10 @@ private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
     return powerManager.isIgnoringBatteryOptimizations(context.packageName)
 }
 
-private fun openNotificationSettings(context: Context) {
+private fun openNotificationSettings(context: Context, highlightKey: String? = null) {
     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        if (highlightKey != null) putExtra(SystemIsland.EXTRA_FRAGMENT_ARG_KEY, highlightKey)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }.onFailure { openAppDetailsSettings(context) }
@@ -1105,20 +1134,25 @@ private fun openAutoStartSettings(context: Context): Boolean {
     return false
 }
 
-// The promotion-settings action differs across Android builds / OEMs (ColorOS exposes the
-// per-app 流体云 switch inside notification settings), so probe the known actions and fall
-// back to the app's notification settings page.
-private fun openPromotedNotificationSettings(context: Context) {
+// The promotion-settings action differs across Android builds / OEMs; ColorOS keeps the per-app
+// live alert switch on the app's notification page, where the fragment key scrolls to and
+// highlights the row. Probe the known actions and fall back to that page.
+private fun openPromotedNotificationSettings(context: Context, brand: SystemIsland.Brand) {
     val pkg = context.packageName
+    val highlightKey = SystemIsland.promotionSwitchHighlightKey(brand)
     val actions = listOf(
-        "android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS",
         Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS,
+        "android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS",
     )
     for (action in actions) {
-        val intent = Intent(action, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(action, Uri.parse("package:$pkg")).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+            if (highlightKey != null) putExtra(SystemIsland.EXTRA_FRAGMENT_ARG_KEY, highlightKey)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         if (runCatching { context.startActivity(intent) }.isSuccess) return
     }
-    openNotificationSettings(context)
+    openNotificationSettings(context, highlightKey)
 }
 
 @SuppressLint("BatteryLife")

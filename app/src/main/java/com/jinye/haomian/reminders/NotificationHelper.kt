@@ -9,20 +9,26 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.DrawableCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.jinye.haomian.MainActivity
 import com.jinye.haomian.R
+import kotlin.math.roundToInt
 
 /**
  * The single place reminders turn into notifications. On Android 16+ every reminder can go to
- * the Live Updates channel ([LIVE_CHANNEL_ID]) as an ongoing, promotable notification that the
- * system shows as its island / OPPO 流体云 capsule; otherwise it uses the reminder's regular
- * high-importance channel. The notification is styled after the app: moon icon, warm accent
- * colour, launcher icon as the large icon and the reminder's own title/text.
+ * the Live Updates channel ([LIVE_CHANNEL_ID]) as an ongoing, promotable notification that each
+ * brand's system shows as its island (OPPO / OnePlus / realme 流体云, Xiaomi 超级岛, Honor 灵动胶囊,
+ * vivo 原子岛, Samsung Now Bar, AOSP Live Updates); on phones without one it uses the reminder's
+ * regular high-importance channel. The notification is styled after the app: moon icon, warm
+ * accent colour, launcher icon as the large icon and the reminder's own title/text.
  */
 object NotificationHelper {
 
@@ -76,13 +82,13 @@ object NotificationHelper {
     }
 
     /**
-     * Whether reminders should be posted on the Android 16 Live Updates channel (system island /
-     * OPPO 流体云): the OS must support promotion, the user must have allowed it for the app and
+     * Whether reminders should be posted on the Android 16 Live Updates channel (system island):
+     * the phone's skin must have an island, the user must have allowed promotion for the app and
      * the live channel must not be blocked.
      */
     fun canUseSystemIsland(context: Context): Boolean =
-        hasNotificationPermission(context) &&
-            canPostPromotedNotifications(context) &&
+        SystemIsland.support(SystemIsland.current, canPostPromotedNotifications(context)) == SystemIsland.Support.SUPPORTED &&
+            hasNotificationPermission(context) &&
             !isChannelBlocked(context, LIVE_CHANNEL_ID)
 
     /**
@@ -134,8 +140,14 @@ object NotificationHelper {
         } else {
             type.title(context)
         }
+        val brand = SystemIsland.currentBrand
+        val smallIcon = if (live && SystemIsland.needsBitmapSmallIcon(brand)) {
+            IconCompat.createWithBitmap(islandBitmapSmallIcon(context))
+        } else {
+            IconCompat.createWithResource(context, R.drawable.ic_stat_moon)
+        }
         val builder = NotificationCompat.Builder(context, if (live) LIVE_CHANNEL_ID else type.channelId)
-            .setSmallIcon(R.drawable.ic_stat_moon)
+            .setSmallIcon(smallIcon)
             .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(text)
@@ -158,6 +170,14 @@ object NotificationHelper {
             if (Build.VERSION.SDK_INT >= 36) {
                 builder.setShortCriticalText(type.title(context))
                 builder.setRequestPromotedOngoing(true)
+                if (SystemIsland.needsSamsungNowBarExtras(brand)) {
+                    builder.addExtras(
+                        Bundle(2).apply {
+                            putBoolean(SystemIsland.SAMSUNG_NOW_BAR_AUTOMATION, true)
+                            putString(SystemIsland.SAMSUNG_NOW_BAR_AUTOMATION_PACKAGE, context.packageName)
+                        },
+                    )
+                }
             }
         } else {
             builder.setAutoCancel(true)
@@ -200,6 +220,27 @@ object NotificationHelper {
     private fun largeIcon(context: Context): Bitmap? = runCatching {
         ContextCompat.getDrawable(context, R.mipmap.ic_launcher)?.toBitmap(144, 144)
     }.getOrNull()
+
+    /**
+     * Honor's MagicOS draws a small icon that is not a bitmap grey in its island, so the live
+     * post on Honor carries the moon drawn into a 24 dp bitmap in the app's accent colour.
+     */
+    private fun islandBitmapSmallIcon(context: Context): Bitmap {
+        synchronized(iconLock) {
+            islandSmallIcon?.let { return it }
+            val px = (24 * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+            val drawable = requireNotNull(ContextCompat.getDrawable(context, R.drawable.ic_stat_moon)).mutate()
+            DrawableCompat.setTint(drawable, ContextCompat.getColor(context, R.color.notification_accent))
+            val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, px, px)
+            drawable.draw(Canvas(bitmap))
+            islandSmallIcon = bitmap
+            return bitmap
+        }
+    }
+
+    private val iconLock = Any()
+    private var islandSmallIcon: Bitmap? = null
 
     private fun actionPendingIntent(context: Context, type: ReminderType, action: String, requestCode: Int): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {

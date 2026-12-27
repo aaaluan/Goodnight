@@ -19,7 +19,6 @@ import com.jinye.haomian.domain.StatsCalculator
 import com.jinye.haomian.domain.StreakCalculator
 import com.jinye.haomian.domain.WeeklyStats
 import com.jinye.haomian.reminders.ReminderMediaImport
-import com.jinye.haomian.reminders.ReminderMediaKind
 import com.jinye.haomian.reminders.ReminderMediaStore
 import com.jinye.haomian.reminders.ReminderOverlayService
 import com.jinye.haomian.reminders.ReminderScheduler
@@ -206,11 +205,10 @@ class AppViewModel(
 
     fun importReminderMedia(
         type: ReminderType,
-        kind: ReminderMediaKind,
         uri: Uri,
         onResult: (ReminderMediaImport) -> Unit,
     ) {
-        viewModelScope.launch { onResult(mediaStore.import(type, kind, uri)) }
+        viewModelScope.launch { onResult(mediaStore.import(type, uri)) }
     }
 
     fun deleteReminderMediaFile(path: String?) {
@@ -222,7 +220,6 @@ class AppViewModel(
             val old = type.content(settingsRepository.settings.first())
             settingsRepository.setReminderContent(type, content)
             if (old.audioPath != content.audioPath) mediaStore.deleteFile(old.audioPath)
-            if (old.videoPath != content.videoPath) mediaStore.deleteFile(old.videoPath)
         }
     }
 
@@ -242,6 +239,10 @@ class AppViewModel(
             settingsRepository.setIslandEnabled(enabled)
             if (!enabled) ReminderOverlayService.dismissActive()
         }
+    }
+
+    fun setSystemIslandEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setSystemIslandEnabled(enabled) }
     }
 
     fun setFullScreenEnabled(enabled: Boolean) {

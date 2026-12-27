@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 /**
  * Shows the reminder as a Dynamic-Island style overlay window on top of other apps while the
  * phone is unlocked. Runs as a short-lived mediaPlayback foreground service so the window and
- * its looping audio/video keep playing even if the user leaves the app.
+ * its looping audio keep playing even if the user leaves the app.
  */
 class ReminderOverlayService : Service() {
 

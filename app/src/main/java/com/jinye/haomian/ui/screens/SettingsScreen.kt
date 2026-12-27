@@ -38,12 +38,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -99,7 +99,6 @@ import com.jinye.haomian.reminders.NotificationHelper
 import com.jinye.haomian.reminders.ReminderAlert
 import com.jinye.haomian.reminders.ReminderIslandActivity
 import com.jinye.haomian.reminders.ReminderMediaImport
-import com.jinye.haomian.reminders.ReminderMediaKind
 import com.jinye.haomian.reminders.ReminderType
 import com.jinye.haomian.ui.AppViewModel
 import com.jinye.haomian.ui.components.GlassCard
@@ -128,6 +127,9 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
     val ignoringBattery = remember(refreshTick) { isIgnoringBatteryOptimizations(context) }
     val overlayGranted = remember(refreshTick) { Settings.canDrawOverlays(context) }
     val fullScreenAllowed = remember(refreshTick) { ReminderAlert.canUseFullScreenIntent(context) }
+    val systemIslandSupported = Build.VERSION.SDK_INT >= 36
+    val systemIslandAllowed = remember(refreshTick) { NotificationHelper.canPostPromotedNotifications(context) }
+    val systemIslandActive = systemIslandSupported && settings.systemIslandEnabled && systemIslandAllowed
 
     var enableTarget by remember { mutableStateOf<ReminderType?>(null) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -278,11 +280,39 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
                 },
             )
             HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
+            if (systemIslandSupported) {
+                CapabilityRow(
+                    icon = Icons.Outlined.Bolt,
+                    title = "系统灵动岛",
+                    subtitle = when {
+                        !settings.systemIslandEnabled -> "已关闭，提醒改用应用内灵动岛卡片与通知栏"
+                        systemIslandAllowed -> "已开启，提醒会显示在系统灵动岛（实时更新 / 流体云）"
+                        else -> "需要允许「实时更新 / 流体云」才能在系统灵动岛显示"
+                    },
+                    checked = settings.systemIslandEnabled && systemIslandAllowed,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            vm.setSystemIslandEnabled(true)
+                            if (systemIslandAllowed) {
+                                onMessage("已开启系统灵动岛")
+                            } else {
+                                onMessage("请在系统设置中为本应用允许「实时更新 / 流体云」")
+                                openPromotedNotificationSettings(context)
+                            }
+                        } else {
+                            vm.setSystemIslandEnabled(false)
+                            onMessage("已关闭系统灵动岛，改用应用内灵动岛卡片")
+                        }
+                    },
+                )
+                HorizontalDivider(thickness = 0.7.dp, color = palette.outline.copy(alpha = 0.55f))
+            }
             CapabilityRow(
                 icon = Icons.Outlined.PictureInPicture,
                 title = "灵动岛悬浮提醒",
                 subtitle = when {
-                    !settings.islandEnabled -> "已关闭，提醒只在通知栏显示"
+                    !settings.islandEnabled -> "已关闭，提醒只在通知栏或系统灵动岛显示"
+                    systemIslandActive -> "已开启，系统灵动岛不可用时在屏幕顶部弹出"
                     overlayGranted -> "已开启，到点后在屏幕顶部弹出灵动岛"
                     else -> "需要允许「显示在其他应用上层」才能弹出"
                 },
@@ -308,6 +338,7 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
                 title = "锁屏全屏提醒",
                 subtitle = when {
                     !settings.fullScreenEnabled -> "已关闭，锁屏时只显示普通通知"
+                    systemIslandActive -> "已开启，系统灵动岛不可用时在锁屏弹出卡片"
                     fullScreenAllowed -> "已开启，锁屏时以灵动岛卡片弹出"
                     else -> "需要允许「全屏通知」才能锁屏弹出"
                 },
@@ -380,7 +411,7 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
                 },
             )
             Text(
-                text = "以上开关都可以直接在这里开启或关闭，关闭后立即生效；打开时若缺少系统权限，会引导你前往系统设置授权。OPPO / ColorOS 建议同时允许「自启动」「悬浮窗」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），避免提醒被系统拦截。",
+                text = "以上开关都可以直接在这里开启或关闭，关闭后立即生效；打开时若缺少系统权限，会引导你前往系统设置授权。Android 16 及以上且系统支持时，提醒会优先接入系统灵动岛（实时更新 / 流体云），OPPO ColorOS 需在系统设置中为本应用开启「流体云」（设置 > 通知 > 流体云）；未开启或系统不支持时，会使用应用内灵动岛悬浮窗或通知栏提醒。OPPO / ColorOS 建议同时允许「自启动」「悬浮窗」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），避免提醒被系统拦截。",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary,
                 modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
@@ -556,7 +587,7 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             containerColor = palette.surface,
             shape = RoundedCornerShape(28.dp),
             title = { Text("清除本地数据", color = palette.textPrimary) },
-            text = { Text("这会删除全部打卡记录、历史统计、计划时间、提醒设置与自定义提示音视频，且无法恢复。", color = palette.textSecondary) },
+            text = { Text("这会删除全部打卡记录、历史统计、计划时间、提醒设置与自定义提示音频，且无法恢复。", color = palette.textSecondary) },
             confirmButton = {
                 TextButton(onClick = { clearConfirmStep = 2 }) {
                     Text("继续", color = palette.error)
@@ -770,18 +801,11 @@ private fun ReminderContentDialog(
     var text by remember { mutableStateOf(initial.text) }
     var audioPath by remember { mutableStateOf(initial.audioPath) }
     var audioName by remember { mutableStateOf(initial.audioName) }
-    var videoPath by remember { mutableStateOf(initial.videoPath) }
-    var videoName by remember { mutableStateOf(initial.videoName) }
     var importingAudio by remember { mutableStateOf(false) }
-    var importingVideo by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
 
     fun discardAudio(path: String?) {
         if (path != initial.audioPath) vm.deleteReminderMediaFile(path)
-    }
-
-    fun discardVideo(path: String?) {
-        if (path != initial.videoPath) vm.deleteReminderMediaFile(path)
     }
 
     // The picker opens with */* so every document on the phone is reachable; the import
@@ -790,7 +814,7 @@ private fun ReminderContentDialog(
         if (uri != null) {
             importingAudio = true
             importError = null
-            vm.importReminderMedia(type, ReminderMediaKind.AUDIO, uri) { result ->
+            vm.importReminderMedia(type, uri) { result ->
                 importingAudio = false
                 when (result) {
                     is ReminderMediaImport.Success -> {
@@ -806,32 +830,11 @@ private fun ReminderContentDialog(
             }
         }
     }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            importingVideo = true
-            importError = null
-            vm.importReminderMedia(type, ReminderMediaKind.VIDEO, uri) { result ->
-                importingVideo = false
-                when (result) {
-                    is ReminderMediaImport.Success -> {
-                        discardVideo(videoPath)
-                        videoPath = result.media.path
-                        videoName = result.media.name
-                    }
-                    ReminderMediaImport.UnsupportedFormat ->
-                        importError = "不支持的文件格式，请选择视频文件（mp4、3gp、mkv、webm、mov 等）"
-                    ReminderMediaImport.Failed ->
-                        importError = "导入失败，请换一个文件重试"
-                }
-            }
-        }
-    }
 
-    val busy = importingAudio || importingVideo
+    val busy = importingAudio
 
     fun cancel() {
         discardAudio(audioPath)
-        discardVideo(videoPath)
         onDismiss()
     }
 
@@ -858,7 +861,7 @@ private fun ReminderContentDialog(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "自定义文字、音频和视频，到点后以灵动岛卡片在屏幕上弹出。",
+                    text = "自定义文字和音频，到点后以灵动岛卡片或系统灵动岛弹出。",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )
@@ -912,20 +915,6 @@ private fun ReminderContentDialog(
                         audioName = null
                     },
                 )
-                Spacer(Modifier.height(10.dp))
-                MediaPickerRow(
-                    icon = Icons.Outlined.Movie,
-                    title = "提示视频",
-                    valueLabel = if (videoPath != null) (videoName ?: "已选择视频") else "未选择",
-                    hasFile = videoPath != null,
-                    busy = importingVideo,
-                    onPick = { videoPicker.launch(arrayOf("*/*")) },
-                    onRemove = {
-                        discardVideo(videoPath)
-                        videoPath = null
-                        videoName = null
-                    },
-                )
                 val error = importError
                 if (error != null) {
                     Spacer(Modifier.height(8.dp))
@@ -937,7 +926,7 @@ private fun ReminderContentDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "选择文件时可以浏览手机里的全部文档：音频支持 mp3、wav、m4a、aac、flac、ogg 等，视频支持 mp4、3gp、mkv、webm、mov 等，其他格式会提示不支持。音频会循环播放；视频会显示在灵动岛卡片中并循环播放，同时设置了音频时视频静音。不添加音频和视频时只提示文字，文字留空时使用默认文案。",
+                    text = "选择文件时可以浏览手机里的全部文档：音频支持 mp3、wav、m4a、aac、flac、ogg 等，其他格式会提示不支持。音频会循环播放；不添加音频时只提示文字，文字留空时使用默认文案。",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )
@@ -949,8 +938,6 @@ private fun ReminderContentDialog(
                                 text = text.trim(),
                                 audioPath = audioPath,
                                 audioName = audioName,
-                                videoPath = videoPath,
-                                videoName = videoName,
                             )
                             context.startActivity(ReminderIslandActivity.previewIntent(context, type, draft))
                         },
@@ -974,8 +961,6 @@ private fun ReminderContentDialog(
                                     text = text.trim(),
                                     audioPath = audioPath,
                                     audioName = audioName,
-                                    videoPath = videoPath,
-                                    videoName = videoName,
                                 ),
                             )
                             onMessage("已保存提醒内容")
@@ -1065,7 +1050,6 @@ private fun contentSummary(content: ReminderContent): String {
     val custom = content.text.trim()
     parts += if (custom.isEmpty()) "默认文案" else "文字「${custom.take(8)}${if (custom.length > 8) "…" else ""}」"
     if (isMediaFile(content.audioPath)) parts += "音频"
-    if (isMediaFile(content.videoPath)) parts += "视频"
     return parts.joinToString(" · ")
 }
 
@@ -1110,6 +1094,22 @@ private fun openFullScreenIntentSettings(context: Context) {
     val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }.onFailure { openAppDetailsSettings(context) }
+}
+
+// The promotion-settings action differs across Android builds / OEMs (ColorOS exposes the
+// per-app 流体云 switch inside notification settings), so probe the known actions and fall
+// back to the app's notification settings page.
+private fun openPromotedNotificationSettings(context: Context) {
+    val pkg = context.packageName
+    val actions = listOf(
+        "android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS",
+        Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS,
+    )
+    for (action in actions) {
+        val intent = Intent(action, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(intent) }.isSuccess) return
+    }
+    openNotificationSettings(context)
 }
 
 @SuppressLint("BatteryLife")

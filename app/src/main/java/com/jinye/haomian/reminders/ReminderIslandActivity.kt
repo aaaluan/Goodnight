@@ -73,6 +73,7 @@ class ReminderIslandActivity : ComponentActivity() {
             val intentState = currentIntent
             val type = ReminderType.fromExtra(intentState?.getStringExtra(EXTRA_TYPE))
             val preview = intentState?.getBooleanExtra(EXTRA_PREVIEW, false) == true
+            val startExpanded = intentState?.getBooleanExtra(EXTRA_EXPAND, false) == true
             val settings by produceState<UserSettings?>(initialValue = null) {
                 value = app.container.settingsRepository.settings.first()
             }
@@ -84,7 +85,6 @@ class ReminderIslandActivity : ComponentActivity() {
                         ReminderContent(
                             text = intentState?.getStringExtra(EXTRA_TEXT) ?: "",
                             audioPath = intentState?.getStringExtra(EXTRA_AUDIO),
-                            videoPath = intentState?.getStringExtra(EXTRA_VIDEO),
                         )
                     }
                 } else {
@@ -134,6 +134,7 @@ class ReminderIslandActivity : ComponentActivity() {
                             onCheckIn = { closeWith { ReminderActions.checkIn(app, type) } },
                             onSnooze = { closeWith { ReminderActions.snooze(app, type) } },
                             onDismiss = { closeWith { ReminderActions.dismiss(app, type) } },
+                            startExpanded = startExpanded,
                         )
                     }
                 }
@@ -150,9 +151,9 @@ class ReminderIslandActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_TYPE = "island_type"
         private const val EXTRA_PREVIEW = "island_preview"
+        private const val EXTRA_EXPAND = "island_expand"
         private const val EXTRA_TEXT = "island_text"
         private const val EXTRA_AUDIO = "island_audio"
-        private const val EXTRA_VIDEO = "island_video"
 
         fun alarmPendingIntent(context: Context, type: ReminderType): PendingIntent {
             val intent = Intent(context, ReminderIslandActivity::class.java).apply {
@@ -167,13 +168,21 @@ class ReminderIslandActivity : ComponentActivity() {
             )
         }
 
+        // Tapping the system island chip (or the live update card) opens the island already
+        // expanded: the system chip already played the role of the collapsed pill.
+        fun expandedReminderIntent(context: Context, type: ReminderType): Intent =
+            Intent(context, ReminderIslandActivity::class.java).apply {
+                putExtra(EXTRA_TYPE, type.extraValue)
+                putExtra(EXTRA_EXPAND, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+
         fun previewIntent(context: Context, type: ReminderType, content: ReminderContent): Intent =
             Intent(context, ReminderIslandActivity::class.java).apply {
                 putExtra(EXTRA_TYPE, type.extraValue)
                 putExtra(EXTRA_PREVIEW, true)
                 putExtra(EXTRA_TEXT, content.text)
                 content.audioPath?.let { putExtra(EXTRA_AUDIO, it) }
-                content.videoPath?.let { putExtra(EXTRA_VIDEO, it) }
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or

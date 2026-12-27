@@ -10,16 +10,28 @@ import kotlinx.coroutines.launch
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ReminderScheduler.ACTION_REMINDER) return
+        val action = intent.action
+        if (action != ReminderScheduler.ACTION_REMINDER && action != ACTION_CHECK_IN && action != ACTION_SNOOZE) return
         val type = ReminderType.fromExtra(intent.getStringExtra(ReminderScheduler.EXTRA_TYPE)) ?: return
         val slotDay = intent.getStringExtra(ReminderScheduler.EXTRA_DAY)
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                (context.applicationContext as GoodnightApp).container.reminderScheduler.onAlarmFired(type, slotDay)
+                val app = context.applicationContext as GoodnightApp
+                when (action) {
+                    ReminderScheduler.ACTION_REMINDER ->
+                        app.container.reminderScheduler.onAlarmFired(type, slotDay)
+                    ACTION_CHECK_IN -> ReminderActions.checkIn(app, type)
+                    ACTION_SNOOZE -> ReminderActions.snooze(app, type)
+                }
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    companion object {
+        const val ACTION_CHECK_IN = "com.jinye.haomian.action.CHECK_IN"
+        const val ACTION_SNOOZE = "com.jinye.haomian.action.SNOOZE"
     }
 }

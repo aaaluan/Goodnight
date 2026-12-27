@@ -6,7 +6,9 @@
     <string name="channel_phone_name">放下手机提醒</string>
     <string name="channel_phone_desc">到了计划放下手机的时间，提醒你和手机说晚安</string>
     <string name="channel_island_name">锁屏灵动岛提醒</string>
-    <string name="channel_island_desc">锁屏时以灵动岛卡片弹出提醒（无提示音，避免与自定义音视频重叠）</string>
+    <string name="channel_island_desc">锁屏时以灵动岛卡片弹出提醒（无提示音，避免与自定义提示音重叠）</string>
+    <string name="channel_live_name">系统灵动岛提醒</string>
+    <string name="channel_live_desc">通过 Android 16 实时更新（OPPO 流体云）在系统灵动岛常驻显示提醒</string>
     <string name="notify_bed_text">该准备上床啦，今晚早点休息。</string>
     <string name="notify_phone_text">放下手机吧，给自己一个安静的夜晚。</string>
     <string name="reminder_bed_title">上床提醒</string>

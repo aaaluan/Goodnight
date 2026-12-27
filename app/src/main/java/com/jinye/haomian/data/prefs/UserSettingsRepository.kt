@@ -31,6 +31,7 @@ data class UserSettings(
     val bedContent: ReminderContent = ReminderContent(),
     val phoneContent: ReminderContent = ReminderContent(),
     val notificationsEnabled: Boolean = true,
+    val systemIslandEnabled: Boolean = true,
     val islandEnabled: Boolean = true,
     val fullScreenEnabled: Boolean = true,
     val exactAlarmEnabled: Boolean = true,
@@ -43,8 +44,6 @@ class UserSettingsRepository(private val context: Context) {
         val text: Preferences.Key<String>,
         val audioPath: Preferences.Key<String>,
         val audioName: Preferences.Key<String>,
-        val videoPath: Preferences.Key<String>,
-        val videoName: Preferences.Key<String>,
     )
 
     private object Keys {
@@ -57,6 +56,7 @@ class UserSettingsRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val FIRST_USE_DAY = stringPreferencesKey("first_use_day")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val SYSTEM_ISLAND_ENABLED = booleanPreferencesKey("system_island_enabled")
         val ISLAND_ENABLED = booleanPreferencesKey("island_enabled")
         val FULL_SCREEN_ENABLED = booleanPreferencesKey("full_screen_enabled")
         val EXACT_ALARM_ENABLED = booleanPreferencesKey("exact_alarm_enabled")
@@ -66,15 +66,11 @@ class UserSettingsRepository(private val context: Context) {
             text = stringPreferencesKey("bed_text"),
             audioPath = stringPreferencesKey("bed_audio_path"),
             audioName = stringPreferencesKey("bed_audio_name"),
-            videoPath = stringPreferencesKey("bed_video_path"),
-            videoName = stringPreferencesKey("bed_video_name"),
         )
         val phoneContent = ContentKeys(
             text = stringPreferencesKey("phone_text"),
             audioPath = stringPreferencesKey("phone_audio_path"),
             audioName = stringPreferencesKey("phone_audio_name"),
-            videoPath = stringPreferencesKey("phone_video_path"),
-            videoName = stringPreferencesKey("phone_video_name"),
         )
     }
 
@@ -97,6 +93,7 @@ class UserSettingsRepository(private val context: Context) {
                 bedContent = prefs.readContent(Keys.bedContent),
                 phoneContent = prefs.readContent(Keys.phoneContent),
                 notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+                systemIslandEnabled = prefs[Keys.SYSTEM_ISLAND_ENABLED] ?: true,
                 islandEnabled = prefs[Keys.ISLAND_ENABLED] ?: true,
                 fullScreenEnabled = prefs[Keys.FULL_SCREEN_ENABLED] ?: true,
                 exactAlarmEnabled = prefs[Keys.EXACT_ALARM_ENABLED] ?: true,
@@ -108,8 +105,6 @@ class UserSettingsRepository(private val context: Context) {
         text = this[keys.text] ?: "",
         audioPath = this[keys.audioPath],
         audioName = this[keys.audioName],
-        videoPath = this[keys.videoPath],
-        videoName = this[keys.videoName],
     )
 
     suspend fun setBedTime(hour: Int, minute: Int) {
@@ -139,7 +134,6 @@ class UserSettingsRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[keys.text] = content.text
             writePath(prefs, keys.audioPath, keys.audioName, content.audioPath, content.audioName)
-            writePath(prefs, keys.videoPath, keys.videoName, content.videoPath, content.videoName)
         }
     }
 
@@ -165,6 +159,10 @@ class UserSettingsRepository(private val context: Context) {
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setSystemIslandEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SYSTEM_ISLAND_ENABLED] = enabled }
     }
 
     suspend fun setIslandEnabled(enabled: Boolean) {

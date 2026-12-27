@@ -1,11 +1,7 @@
 package com.jinye.haomian.ui.reminder
 
-import android.graphics.Matrix
-import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.view.Surface
-import android.view.TextureView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -48,12 +44,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +74,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.jinye.haomian.R
 import com.jinye.haomian.data.prefs.ReminderContent
 import com.jinye.haomian.reminders.ReminderType
@@ -109,10 +102,10 @@ private val IslandBorderBrush = Brush.verticalGradient(
 
 /**
  * Dynamic-Island style reminder card: a compact pill at the top of the screen that morphs into a
- * dark glass card showing the custom text plus optional audio and looping video. The pill opens
- * on tap or pull-down and the card collapses back into the pill on swipe-up; both states share a
- * single morphing shell driven by spring physics. Rendered both as a system overlay (over other
- * apps) and inside [com.jinye.haomian.reminders.ReminderIslandActivity].
+ * dark glass card showing the custom text plus optional looping audio. The pill opens on tap or
+ * pull-down and the card collapses back into the pill on swipe-up; both states share a single
+ * morphing shell driven by spring physics. Rendered both as a system overlay (over other apps)
+ * and inside [com.jinye.haomian.reminders.ReminderIslandActivity].
  */
 @Composable
 fun ReminderIsland(
@@ -125,6 +118,7 @@ fun ReminderIsland(
     onSnooze: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    startExpanded: Boolean = false,
 ) {
     val palette = LocalGoodnightPalette.current
     val density = LocalDensity.current
@@ -134,15 +128,12 @@ fun ReminderIsland(
     val audioFile = remember(content.audioPath) {
         content.audioPath?.let(::File)?.takeIf { it.isFile && it.length() > 0 }
     }
-    val videoFile = remember(content.videoPath) {
-        content.videoPath?.let(::File)?.takeIf { it.isFile && it.length() > 0 }
-    }
 
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(startExpanded) }
     var closing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val appear = remember { Animatable(0f) }
-    val morph = remember { Animatable(0f) }
+    val morph = remember { Animatable(if (startExpanded) 1f else 0f) }
     val exit by animateFloatAsState(
         targetValue = if (closing) 0f else 1f,
         animationSpec = tween(durationMillis = if (closing) 180 else 220),
@@ -206,14 +197,9 @@ fun ReminderIsland(
         }
     }
 
-    // A TextureView ignores Compose clipping, so the video only enters composition once the
-    // morphing shell is wide enough to fully contain it.
-    val videoActive by remember { derivedStateOf { morph.value > 0.88f } }
-
     if (!closing && expanded && audioFile != null) {
         IslandAudioPlayer(audioFile)
     }
-
     Box(
         modifier = modifier
             .padding(top = 8.dp)
@@ -243,8 +229,6 @@ fun ReminderIsland(
                     text = text,
                     content = content,
                     audioFile = audioFile,
-                    videoFile = videoFile,
-                    videoActive = videoActive,
                     timeLabel = timeLabel,
                     isPreview = isPreview,
                     onClose = { finish(onDismiss) },
@@ -417,8 +401,6 @@ private fun ExpandedCard(
     text: String,
     content: ReminderContent,
     audioFile: File?,
-    videoFile: File?,
-    videoActive: Boolean,
     timeLabel: String,
     isPreview: Boolean,
     onClose: () -> Unit,
@@ -486,19 +468,6 @@ private fun ExpandedCard(
                 )
             }
         }
-        if (videoFile != null) {
-            Spacer(Modifier.height(12.dp))
-            val videoModifier = Modifier
-                .fillMaxWidth()
-                .height(176.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.Black)
-            if (videoActive) {
-                IslandVideoPlayer(file = videoFile, muted = audioFile != null, modifier = videoModifier)
-            } else {
-                Box(videoModifier)
-            }
-        }
         Spacer(Modifier.height(14.dp))
         Text(
             text = text,
@@ -509,7 +478,7 @@ private fun ExpandedCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         )
-        if (audioFile != null && videoFile == null) {
+        if (audioFile != null) {
             Spacer(Modifier.height(10.dp))
             AudioBadge(name = content.audioName ?: "自定义音频")
         }
@@ -658,75 +627,6 @@ private fun IslandAudioPlayer(file: File) {
             runCatching { player?.release() }
         }
     }
-}
-
-@Composable
-private fun IslandVideoPlayer(file: File, muted: Boolean, modifier: Modifier = Modifier) {
-    val mutedState by rememberUpdatedState(muted)
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            val holder = arrayOfNulls<MediaPlayer>(1)
-            TextureView(context).apply {
-                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                        runCatching {
-                            val mp = MediaPlayer()
-                            holder[0] = mp
-                            mp.setSurface(Surface(surface))
-                            mp.setDataSource(file.absolutePath)
-                            mp.isLooping = true
-                            if (mutedState) mp.setVolume(0f, 0f)
-                            mp.setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
-                                applyCenterCrop(this@apply, videoWidth, videoHeight)
-                            }
-                            mp.prepare()
-                            mp.start()
-                            applyCenterCrop(this@apply, mp.videoWidth, mp.videoHeight)
-                        }.onFailure {
-                            runCatching { holder[0]?.release() }
-                            holder[0] = null
-                        }
-                    }
-
-                    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-                        val mp = holder[0] ?: return
-                        applyCenterCrop(this@apply, mp.videoWidth, mp.videoHeight)
-                    }
-
-                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                        runCatching { holder[0]?.stop() }
-                        runCatching { holder[0]?.release() }
-                        holder[0] = null
-                        return true
-                    }
-
-                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
-                }
-            }
-        },
-    )
-}
-
-private fun applyCenterCrop(view: TextureView, videoWidth: Int, videoHeight: Int) {
-    if (videoWidth <= 0 || videoHeight <= 0) return
-    val viewWidth = view.width.toFloat()
-    val viewHeight = view.height.toFloat()
-    if (viewWidth <= 0f || viewHeight <= 0f) return
-    val videoRatio = videoWidth.toFloat() / videoHeight
-    val viewRatio = viewWidth / viewHeight
-    val scaleX: Float
-    val scaleY: Float
-    if (videoRatio > viewRatio) {
-        scaleX = videoRatio / viewRatio
-        scaleY = 1f
-    } else {
-        scaleX = 1f
-        scaleY = viewRatio / videoRatio
-    }
-    val matrix = Matrix()
-    matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
-    view.setTransform(matrix)
 }
 
 private fun ReminderType.icon(): ImageVector = when (this) {

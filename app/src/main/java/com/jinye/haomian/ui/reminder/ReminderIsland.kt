@@ -25,6 +25,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +75,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,7 +169,11 @@ fun ReminderIsland(
     ) {
         AnimatedVisibility(
             visible = !expanded,
-            enter = fadeIn(tween(200)),
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.88f,
+                animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+                transformOrigin = TransformOrigin(0.5f, 0f),
+            ),
             exit = fadeOut(tween(90)) + scaleOut(targetScale = 0.92f, animationSpec = tween(120)),
         ) {
             CollapsedPill(
@@ -181,7 +189,11 @@ fun ReminderIsland(
                 animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
                 transformOrigin = TransformOrigin(0.5f, 0f),
             ),
-            exit = fadeOut(tween(120)),
+            exit = fadeOut(tween(130)) + scaleOut(
+                targetScale = 0.9f,
+                animationSpec = tween(150),
+                transformOrigin = TransformOrigin(0.5f, 0f),
+            ),
         ) {
             ExpandedIsland(
                 type = type,
@@ -196,6 +208,7 @@ fun ReminderIsland(
                 onClose = { finish(onDismiss) },
                 onPrimary = { finish(if (isPreview) onDismiss else onCheckIn) },
                 onSnooze = { finish(onSnooze) },
+                onCollapse = { expanded = false },
             )
         }
     }
@@ -313,13 +326,65 @@ private fun ExpandedIsland(
     onClose: () -> Unit,
     onPrimary: () -> Unit,
     onSnooze: () -> Unit,
+    onCollapse: () -> Unit,
 ) {
     val palette = LocalGoodnightPalette.current
     val context = LocalContext.current
-    IslandSurface(corner = corner, glow = palette.primary, modifier = Modifier.width(expandedWidth)) {
+    val density = LocalDensity.current
+    val collapseDistancePx = remember(density) { with(density) { 64.dp.toPx() } }
+    val flingVelocityPx = remember(density) { with(density) { 900.dp.toPx() } }
+    // The overlay window wraps the card, so anything drawn above the window top would be clipped;
+    // the 8dp top padding of the island is the most the card can follow the finger upward.
+    val maxLiftPx = remember(density) { with(density) { 8.dp.toPx() } }
+    val dragOffset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val dragState = rememberDraggableState { delta ->
+        val next = (dragOffset.value + delta).coerceIn(-collapseDistancePx * 1.5f, 0f)
+        scope.launch { dragOffset.snapTo(next) }
+    }
+    IslandSurface(
+        corner = corner,
+        glow = palette.primary,
+        modifier = Modifier
+            .width(expandedWidth)
+            .graphicsLayer {
+                val offset = dragOffset.value
+                translationY = offset.coerceIn(-maxLiftPx, 0f)
+                val progress = (-offset / collapseDistancePx).coerceIn(0f, 1.5f)
+                val scale = 1f - 0.12f * progress
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - 0.4f * progress
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }
+            .draggable(
+                state = dragState,
+                orientation = Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (dragOffset.value <= -collapseDistancePx || velocity <= -flingVelocityPx) {
+                        onCollapse()
+                    } else {
+                        scope.launch {
+                            dragOffset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
+                        }
+                    }
+                },
+            ),
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.24f)),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier

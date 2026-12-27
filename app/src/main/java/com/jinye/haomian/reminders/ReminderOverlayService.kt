@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.ServiceCompat
@@ -154,7 +155,10 @@ class ReminderOverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 0
+            x = 0
+            // Keep the island below the status bar: the status bar sits above app-overlay windows
+            // and swallows touches, which made the pill at y=0 hard to tap.
+            y = statusBarInsetPx()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -163,6 +167,25 @@ class ReminderOverlayService : Service() {
             }
         }
         return params
+    }
+
+    private fun statusBarInsetPx(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val insets = getSystemService(WindowManager::class.java).currentWindowMetrics.windowInsets
+                val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+                val cutout = insets.displayCutout?.safeInsetTop ?: 0
+                val top = maxOf(bars, cutout)
+                if (top > 0) return top
+            }
+        }
+        val res = resources
+        val id = res.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) {
+            val height = res.getDimensionPixelSize(id)
+            if (height > 0) return height
+        }
+        return (24f * res.displayMetrics.density).toInt()
     }
 
     private fun handleAction(type: ReminderType, block: suspend () -> Unit) {

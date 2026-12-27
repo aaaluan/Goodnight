@@ -41,6 +41,9 @@ enum class ReminderType(
         checkInRes = R.string.reminder_phone_check_in,
     );
 
+    /** Separate id for previews sent from the content dialog, so a preview never overwrites a real reminder. */
+    val previewNotificationId: Int get() = notificationId + 9000
+
     fun title(context: Context): String = context.getString(titleRes)
 
     fun checkInLabel(context: Context): String = context.getString(checkInRes)

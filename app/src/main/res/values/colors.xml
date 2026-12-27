@@ -2,4 +2,6 @@
 <resources>
     <color name="window_background">#FBF7F1</color>
     <color name="ic_launcher_background">#3E3558</color>
+    <!-- Warm app accent used for the reminder notification / island card (matches the light theme primary). -->
+    <color name="notification_accent">#FFB08968</color>
 </resources>

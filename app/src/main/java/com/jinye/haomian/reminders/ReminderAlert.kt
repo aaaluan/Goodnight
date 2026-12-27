@@ -1,47 +1,59 @@
 package com.jinye.haomian.reminders
 
-import android.app.KeyguardManager
-import android.app.NotificationManager
 import android.content.Context
-import android.os.Build
-import android.provider.Settings
 import com.jinye.haomian.GoodnightApp
 import com.jinye.haomian.data.prefs.UserSettings
+import java.io.File
 
 /**
- * Decides how an armed reminder reaches the user: the system island (Android 16 Live Updates /
- * OPPO 流体云) when available, the Dynamic Island overlay or full-screen island activity
- * otherwise, and a high-priority notification as the last fallback.
+ * Delivers a reminder: plays the custom audio right away through [ReminderAudioService] (which
+ * posts the reminder notification as its foreground notification), or posts the notification
+ * alone when no audio is configured. On Android 16+ the notification goes to the Live Updates
+ * channel so the system can promote it to the island / 流体云 capsule; otherwise it uses the
+ * regular high-importance reminder channel.
  */
 object ReminderAlert {
 
     fun launch(app: GoodnightApp, type: ReminderType, settings: UserSettings) {
         val content = type.content(settings)
-        val text = type.resolveText(app, content)
-        // System island first: it needs neither overlay nor full-screen-intent permission.
-        if (settings.systemIslandEnabled && NotificationHelper.showLiveReminder(app, type, text)) return
-        // The keyguard window always sits above TYPE_APPLICATION_OVERLAY windows, so a showing
-        // keyguard (even an insecure swipe lock where isDeviceLocked is false) needs the
-        // showWhenLocked activity instead of the overlay.
-        val keyguard = app.getSystemService(KeyguardManager::class.java)
-        val locked = keyguard?.isDeviceLocked == true || keyguard?.isKeyguardLocked == true
-        val overlayAllowed = settings.islandEnabled && Settings.canDrawOverlays(app)
-        val fullScreenAllowed = settings.fullScreenEnabled && canUseFullScreenIntent(app)
-
-        if (locked) {
-            NotificationHelper.showReminder(
-                context = app,
-                type = type,
-                text = text,
-                fullScreen = fullScreenAllowed,
-            )
-            return
-        }
-        if (overlayAllowed && ReminderOverlayService.start(app, type)) return
-        NotificationHelper.showReminder(app, type, text)
+        deliver(
+            context = app,
+            type = type,
+            text = type.resolveText(app, content),
+            audioPath = content.audioPath,
+            useSystemIsland = settings.systemIslandEnabled && NotificationHelper.canUseSystemIsland(app),
+            preview = false,
+        )
     }
 
-    fun canUseFullScreenIntent(context: Context): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
-            context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() == true
+    fun deliver(
+        context: Context,
+        type: ReminderType,
+        text: String,
+        audioPath: String?,
+        useSystemIsland: Boolean,
+        preview: Boolean,
+    ) {
+        if (!NotificationHelper.hasNotificationPermission(context)) return
+        val audioFile = audioPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+        if (audioFile != null &&
+            ReminderAudioService.start(
+                context = context,
+                type = type,
+                text = text,
+                audioPath = audioFile.absolutePath,
+                live = useSystemIsland,
+                preview = preview,
+            )
+        ) {
+            return
+        }
+        NotificationHelper.postReminder(
+            context = context,
+            type = type,
+            text = text,
+            live = useSystemIsland,
+            preview = preview,
+        )
+    }
 }

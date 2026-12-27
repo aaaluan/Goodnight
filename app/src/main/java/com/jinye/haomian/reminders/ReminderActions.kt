@@ -3,7 +3,7 @@ package com.jinye.haomian.reminders
 import com.jinye.haomian.GoodnightApp
 import com.jinye.haomian.domain.SleepDay
 
-/** Actions shared by the overlay service and the lock-screen island activity. */
+/** Actions behind the reminder notification buttons and delete intents. */
 object ReminderActions {
 
     suspend fun checkIn(app: GoodnightApp, type: ReminderType) {
@@ -23,11 +23,16 @@ object ReminderActions {
     }
 
     /**
-     * Closes the popup without checking in. Today's fired mark is dropped as well, so a later
+     * Closes the reminder without checking in. Today's fired mark is dropped as well, so a later
      * re-arm of the same day (for example picking a later plan time) still shows a reminder.
      */
     fun dismiss(app: GoodnightApp, type: ReminderType) {
         app.container.reminderScheduler.clearFiredMark(type)
         app.container.reminderScheduler.dismissNotification(type)
+    }
+
+    /** Closes the preview notification (and its audio) sent from the content dialog. */
+    fun closePreview(app: GoodnightApp, type: ReminderType) {
+        app.container.reminderScheduler.dismissPreview(type)
     }
 }

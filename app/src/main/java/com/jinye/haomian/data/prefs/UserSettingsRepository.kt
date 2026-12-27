@@ -32,8 +32,6 @@ data class UserSettings(
     val phoneContent: ReminderContent = ReminderContent(),
     val notificationsEnabled: Boolean = true,
     val systemIslandEnabled: Boolean = true,
-    val islandEnabled: Boolean = true,
-    val fullScreenEnabled: Boolean = true,
     val exactAlarmEnabled: Boolean = true,
     val backgroundEnabled: Boolean = true,
 )
@@ -57,8 +55,6 @@ class UserSettingsRepository(private val context: Context) {
         val FIRST_USE_DAY = stringPreferencesKey("first_use_day")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val SYSTEM_ISLAND_ENABLED = booleanPreferencesKey("system_island_enabled")
-        val ISLAND_ENABLED = booleanPreferencesKey("island_enabled")
-        val FULL_SCREEN_ENABLED = booleanPreferencesKey("full_screen_enabled")
         val EXACT_ALARM_ENABLED = booleanPreferencesKey("exact_alarm_enabled")
         val BACKGROUND_ENABLED = booleanPreferencesKey("background_enabled")
 
@@ -94,8 +90,6 @@ class UserSettingsRepository(private val context: Context) {
                 phoneContent = prefs.readContent(Keys.phoneContent),
                 notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
                 systemIslandEnabled = prefs[Keys.SYSTEM_ISLAND_ENABLED] ?: true,
-                islandEnabled = prefs[Keys.ISLAND_ENABLED] ?: true,
-                fullScreenEnabled = prefs[Keys.FULL_SCREEN_ENABLED] ?: true,
                 exactAlarmEnabled = prefs[Keys.EXACT_ALARM_ENABLED] ?: true,
                 backgroundEnabled = prefs[Keys.BACKGROUND_ENABLED] ?: true,
             )
@@ -163,14 +157,6 @@ class UserSettingsRepository(private val context: Context) {
 
     suspend fun setSystemIslandEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SYSTEM_ISLAND_ENABLED] = enabled }
-    }
-
-    suspend fun setIslandEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.ISLAND_ENABLED] = enabled }
-    }
-
-    suspend fun setFullScreenEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.FULL_SCREEN_ENABLED] = enabled }
     }
 
     suspend fun setExactAlarmEnabled(enabled: Boolean) {

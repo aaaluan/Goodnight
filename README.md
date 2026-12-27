@@ -4,8 +4,8 @@
 
 - 应用名：今夜好眠
 - 包名：`com.jinye.haomian`
-- 版本：1.1.0（versionCode 2）
-- 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化；Android 16+ 支持接入系统灵动岛（实时更新 Live Updates / OPPO 流体云）
+- 版本：1.2.0（versionCode 3）
+- 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化；统一使用系统通知 / Android 16+ 系统灵动岛（实时更新 Live Updates / OPPO 流体云），不再包含自定义灵动岛
 - 技术栈：Kotlin、Jetpack Compose、Material 3、MVVM、Room、DataStore、Coroutines + Flow、Navigation Compose、AlarmManager
 - 液态玻璃：基于开源库 [Kyant0/AndroidLiquidGlass（Backdrop）](https://github.com/Kyant0/AndroidLiquidGlass) 2.0.0：背景渐变作为 backdrop 图层，卡片、按钮、底部导航通过 `drawBackdrop` 实时模糊 + 折射 + 高光；Android 12 以下自动降级为半透明实色表面。
 
@@ -15,7 +15,7 @@
 E:\Goodnight
 ├── app\src\main\java\com\jinye\haomian
 │   ├── GoodnightApp.kt              Application：创建通知渠道、初始化容器、恢复提醒
-│   ├── MainActivity.kt              单 Activity，edge-to-edge，装载 Compose；监听时间/时区变化，回到前台重排提醒
+│   ├── MainActivity.kt              单 Activity，edge-to-edge，装载 Compose；处理提醒通知 / 闹钟的点击意图（打开并跳到首页，同时关闭提醒）；监听时间/时区变化，回到前台重排提醒
 │   ├── data
 │   │   ├── AppContainer.kt          依赖容器（Room / DataStore / 调度器 / 提醒媒体存储）
 │   │   ├── SleepRepository.kt       打卡、修改、补录、删除（Mutex 串行化，防重复）
@@ -26,23 +26,21 @@ E:\Goodnight
 │   │   ├── StreakCalculator.kt      连续打卡天数（完成上床打卡即计入）
 │   │   └── StatsCalculator.kt       每周统计（打卡成功天数、跨午夜归一化、平均、间隔）
 │   ├── reminders
-│   │   ├── ReminderType.kt          上床提醒 / 放下手机提醒 的频道、请求码、文案；自定义文字留空时回落默认文案
+│   │   ├── ReminderType.kt          上床提醒 / 放下手机提醒 的频道、请求码、通知 ID；自定义文字留空时回落默认文案
 │   │   ├── ReminderMediaStore.kt    导入音频到应用私有目录 files/reminder_media（按 MIME 与扩展名校验格式）、删除旧文件
-│   │   ├── NotificationHelper.kt    通知渠道（含系统灵动岛常驻渠道 island_live）、权限判断、发送通知（可静默 / 可带全屏 Intent）、发送系统灵动岛实时更新通知（Android 16+）
-│   │   ├── ReminderScheduler.kt     AlarmManager 调度、取消、按睡眠日去重、跳过已完成打卡、贪睡、后台开关；到点先排下一次再弹出
-│   │   ├── ReminderAlert.kt         到点决策：系统灵动岛（Android 16+ 且允许）→ 锁屏全屏灵动岛 → 解锁悬浮灵动岛 → 普通通知
-│   │   ├── ReminderOverlayService.kt 前台服务 + 悬浮窗：在状态栏下方显示灵动岛胶囊（点按或下拉展开、上滑收回），无法悬浮时回落为高优先级通知
-│   │   ├── ReminderIslandActivity.kt 锁屏全屏 / 预览 / 点系统灵动岛卡片时打开的透明 Activity，承载同一张灵动岛卡片（支持直接以展开态打开）；预览不触碰任何提醒状态
-│   │   ├── ReminderActions.kt       灵动岛动作：打卡 / 10 分钟后再提醒 / 关闭（关闭时清除当天已发标记）
-│   │   ├── ReminderReceiver.kt      到点广播：校验 → 弹出提醒 → 安排下一次；同时处理系统灵动岛通知上的「打卡 / 10 分钟后再提醒」动作按钮
+│   │   ├── NotificationHelper.kt    唯一通知出口：通知渠道（上床 / 放下手机 / 系统灵动岛常驻渠道 island_live）、权限与实时更新判断、构建统一皮肤样式的提醒通知（Android 16+ 实时更新常驻可提升通知 / 普通高优先级通知、3 个动作按钮、删除意图、预览）
+│   │   ├── ReminderAudioService.kt  短时前台服务（mediaPlayback）：到点立即以 USAGE_ALARM 循环播放自定义音频（最长 3 分钟），自身通知即提醒通知；打卡 / 延迟 / 关闭后立即停止
+│   │   ├── ReminderScheduler.kt     AlarmManager 调度（setAlarmClock 闹钟式精确闹钟 + USE_EXACT_ALARM，降级 setAndAllowWhileIdle）、取消、按睡眠日去重、跳过已完成打卡、贪睡、后台开关；到点先排下一次再弹出
+│   │   ├── ReminderAlert.kt         到点决策：有自定义音频 → 启动前台服务即弹通知并播放；否则直接发通知
+│   │   ├── ReminderActions.kt       提醒动作：打卡 / 10 分钟后再提醒 / 关闭（关闭时清除当天已发标记）/ 关闭预览
+│   │   ├── ReminderReceiver.kt      到点广播：校验 → 弹出提醒 → 安排下一次；同时处理通知上的动作按钮（打卡 / 10 分钟后再提醒 / 关闭 / 关闭预览）
 │   │   └── BootReceiver.kt          开机 / 更新时间 / 时区变化后恢复提醒
 │   └── ui
-│       ├── AppViewModel.kt          单一状态源（today / records / settings / streak / weeklyStats）
-│       ├── AppRoot.kt               Scaffold + iOS 风格液态玻璃悬浮胶囊底部导航（首页/历史/统计/设置）
+│       ├── AppViewModel.kt          单一状态源（today / records / settings / streak / weeklyStats），处理打开首页请求、关闭提醒、预览提醒
+│       ├── AppRoot.kt               Scaffold + iOS 风格液态玻璃悬浮胶囊底部导航（首页/历史/统计/设置）；收到首页请求时切回首页
 │       ├── Destination.kt           底部导航路由
 │       ├── theme\                   配色（暖白/米色/浅咖/夜间深色）、字体、圆角、动态渐变背景
 │       ├── components\              GlassCard、glassSurface、TimePickerDialog
-│       ├── reminder\                ReminderIsland（灵动岛：默认只显示顶部胶囊，点按或下拉后以弹簧形变动画展开卡片、播放音频与按钮，上滑可收回胶囊；可指定以展开态打开）
 │       └── screens\                 HomeScreen / HistoryScreen / StatsScreen / SettingsScreen
 ├── app\src\test\java\...            单元测试：SleepDayTest / StreakCalculatorTest / StatsCalculatorTest
 ├── app\src\debug\AndroidManifest.xml 仅 debug 生效：临时导出提醒/开机接收器便于 adb 测试（release 不受影响）
@@ -68,35 +66,35 @@ E:\Goodnight
 ### 3. 两个完全独立的本地提醒
 - 两个通知渠道：`上床提醒`（默认文案「该准备上床啦，今晚早点休息。」）与 `放下手机提醒`（默认文案「放下手机吧，给自己一个安静的夜晚。」），互不影响。
 - 独立开关；关闭开关立即取消对应 PendingIntent 闹钟；打开时若没有通知权限会先引导授权。
-- 调度使用 `AlarmManager.setExactAndAllowWhileIdle`（已允许「闹钟和提醒」且应用内「闹钟和提醒」开关打开时）否则降级 `setAndAllowWhileIdle`，不依赖 App 内定时器；进程被杀、设备重启后由 `BootReceiver`（BOOT_COMPLETED / MY_PACKAGE_REPLACED / TIME_SET / TIMEZONE_CHANGED）与应用启动时恢复。
+- 调度使用 `AlarmManager.setAlarmClock`（闹钟式精确闹钟：Doze / 省电模式永不延迟，且系统豁免其广播启动前台服务；可用时附带打开首页的 showIntent，点系统闹钟图标即打开首页），没有精确闹钟权限或应用内「闹钟和提醒」开关关闭时降级为 `setAndAllowWhileIdle`。清单声明 `USE_EXACT_ALARM`（Android 13+ 安装即自动授予、用户不可撤销；Android 12/12L 用 `SCHEDULE_EXACT_ALARM` 并以 `maxSdkVersion="32"` 限定），所以 Android 13+ 上无需手动开启权限即可准点送达。不依赖 App 内定时器；进程被杀、设备重启后由 `BootReceiver`（BOOT_COMPLETED / MY_PACKAGE_REPLACED / TIME_SET / TIMEZONE_CHANGED）与应用启动时恢复。
 - 每个闹钟的 PendingIntent 都携带它所属的睡眠日（`reminder_day`）。到点时 `ReminderReceiver` 按该睡眠日校验：若对应打卡已完成，或这一天的该提醒已经发过，则跳过；随后总是按当前时间安排下一次闹钟——「当天已完成 → 自动跳到明天」，「第二天自动恢复」。即使手机时间被大幅调整导致旧闹钟延迟触发，去重与下一次排期也不会错位。
-- 到点时的执行顺序：先按当前时间排好下一次闹钟，再弹出灵动岛或通知（弹出过程用 `runCatching` 包裹），因此即使悬浮窗、前台服务或通知出错，也绝不会导致后续提醒不再出现；弹出路径优先级为：系统灵动岛（Android 16+ 且允许，见第 4 节）→ 锁屏全屏灵动岛 → 解锁悬浮灵动岛 → 普通高优先级通知，任一环节不可用都会自动回落到下一级。
-- 打卡成功后会自动撤掉当天对应类型的已发通知和正在显示的灵动岛，并重排该提醒（顺延到明天）。
-- 点灵动岛右上角 × 关闭时不打卡也不贪睡，同时清除当天该提醒的「已发」标记：之后重新触发、把计划时间改到更晚的今天或重新打开提醒开关，都会再次正常弹出提醒；打开提醒开关时同样先清除已发标记再重排闹钟。
+- 到点时的执行顺序：先按当前时间排好下一次闹钟，再弹出提醒（弹出过程用 `runCatching` 包裹），因此即使通知或音频出错，也绝不会导致后续提醒不再出现。
+- 到点即弹即播：有自定义提示音频时由 `ReminderAudioService`（短时 `mediaPlayback` 前台服务）在闹钟广播到达后立即循环播放（`USAGE_ALARM`，不依赖点击），它的前台通知就是提醒通知本身；没有自定义音频时直接发一条高优先级通知（带系统提示音）。详见第 6 节。
+- 打卡、延迟（10 分钟）或关闭提醒后，立即停止正在播放的音频并撤销对应通知，同时重排该提醒。
+- 点「关闭提醒」（或划掉通知，触发 `deleteIntent`）时不打卡也不贪睡，同时清除当天该提醒的「已发」标记：之后重新触发、把计划时间改到更晚的今天或重新打开提醒开关，都会再次正常弹出提醒；打开提醒开关时同样先清除已发标记再重排闹钟。
 
-### 4. 系统灵动岛（Android 16 实时更新 Live Updates / OPPO 流体云）
-- 从 1.1.0 起，到点提醒优先接入手机系统自己的灵动岛：使用 Android 16（API 36）的实时更新（Live Updates）API 发送一条常驻进度通知——`setRequestPromotedOngoing(true)` + `setShortCriticalText(标题)` + 标准 `BigTextStyle`、`contentTitle`、`ongoing`、`onlyAlertOnce`，走独立无声低优先级渠道「系统灵动岛提醒」（`island_live`，`IMPORTANCE_LOW`、无声音无振动、无角标），并在清单中声明普通权限 `POST_PROMOTED_NOTIFICATIONS`。
-- ColorOS 16+ 的「流体云」完整实现了这套 API：系统状态栏胶囊与锁屏 / 通知栏实时卡片由系统绘制；通知标题为「上床提醒 / 放下手机提醒」，正文为自定义文字（留空用默认文案），并带两个动作按钮「我已上床 / 我放下手机了」（写入打卡）与「10 分钟后再提醒」（贪睡，由 `ReminderReceiver` 新增的 `ACTION_CHECK_IN` / `ACTION_SNOOZE` 处理）；点按通知卡片会打开应用内灵动岛卡片并直接以**展开态**呈现（`ReminderIslandActivity` 的 `startExpanded`，系统胶囊已经充当了收起态），展开后播放自定义音频，可上滑收回或打卡。
-- 生效条件：Android 16 及以上、系统支持实时更新且用户允许本应用发布「实时更新 / 流体云」（`NotificationManagerCompat.canPostPromotedNotifications()` 为 true）、应用内「系统灵动岛」开关打开（默认开）。ColorOS 默认关闭第三方应用的流体云：设置页的「系统灵动岛」行（仅 Android 16+ 显示）说明当前状态，打开时若尚未允许会提示并直接跳转系统「实时更新 / 流体云」设置页（依次尝试 `android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS`、`android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS`，再回退到应用通知设置）。
-- 优先级：Android 16+ 且允许 → 系统灵动岛（不需要悬浮窗或全屏通知权限，也不启动前台服务）；否则保持原有逻辑：锁屏 → 全屏灵动岛通知，解锁 → 应用内悬浮灵动岛，不可用 → 普通高优先级通知。Android 15 及以下不显示「系统灵动岛」开关，行为与上一版一致。
-- 系统灵动岛卡片由系统渲染、无法展示视频（见第 5 节，本轮已移除视频功能）；自定义音频在应用内灵动岛卡片展开后播放（点系统通知 / 卡片即可打开）。OPPO Reno14（ColorOS 17）真机上的流体云表现待实测。
+### 4. 系统灵动岛（Android 16 实时更新 Live Updates / OPPO 流体云）—— 统一且唯一的灵动岛
+- 从 1.2.0 起不再包含任何自定义灵动岛（已整体删除悬浮窗胶囊 `ReminderOverlayService`、锁屏全屏灵动岛 `ReminderIslandActivity` 与 Compose 卡片 `ui/reminder/ReminderIsland`，以及「显示在其他应用上层」「全屏通知」权限和对应设置开关），提醒只走系统通知 / 系统灵动岛。
+- 当 Android 16 及以上、用户允许本应用发布「实时更新 / 流体云」（`NotificationManagerCompat.canPostPromotedNotifications()` 为 true）且应用内「系统灵动岛」开关打开、常驻渠道未被禁用时，到点提醒的**同一条通知**直接以实时更新（Live Updates）形式发出：常驻（`ongoing`）、`setRequestPromotedOngoing(true)` 请求提升、`setShortCriticalText(标题)` 作为状态栏胶囊文字、标准 `BigTextStyle`、`contentTitle`、`onlyAlertOnce`、`setShowWhen(false)`，走独立无声低优先级渠道「系统灵动岛提醒」（`island_live`，`IMPORTANCE_LOW`、无声音无振动、无角标），并在清单中声明普通权限 `POST_PROMOTED_NOTIFICATIONS`。满足官方对可提升通知的全部要求（无自定义 RemoteViews、非组摘要、不着色、有标题、渠道高于 `IMPORTANCE_MIN`）。
+- ColorOS 16+ 的「流体云」完整实现了这套 API：系统状态栏胶囊与锁屏 / 通知栏实时卡片由系统绘制；通知标题为「上床提醒 / 放下手机提醒」，正文为自定义文字（留空用默认文案），并带三个动作按钮「我已上床 / 我放下手机了」（写入打卡）、「10 分钟后再提醒」（贪睡）与「关闭提醒」（不打卡，清除已发标记），由 `ReminderReceiver` 的 `ACTION_CHECK_IN` / `ACTION_SNOOZE` / `ACTION_DISMISS` 处理；用户划掉通知时由 `setDeleteIntent`（`ACTION_DISMISS`）同步清除已发标记。胶囊颜色使用应用主色（浅色 `#FFB08968` / 深色 `#FFDDBE9F`，`setColor`），小图标为月亮 `ic_stat_moon`，大图标为应用启动图标，形成与应用一致的皮肤。
+- 点通知（或展开后的灵动岛卡片）即打开应用并**直接回到首页**（`MainActivity.reminderIntent` → `EXTRA_OPEN_HOME` → `AppViewModel.requestHome()` → `AppRoot` 导航到首页），同时关闭该提醒（清除已发标记、撤销通知、停止音频）。
+- 生效条件不满足（Android 15 及以下，或系统未允许实时更新，或开关关闭）时，自动降级为对应提醒渠道（`bed_reminder` / `phone_reminder`，`IMPORTANCE_HIGH`）的普通高优先级通知——同一套皮肤与内容、同一组动作按钮、同样点按打开首页，因此不会漏提醒。Android 15 及以下不显示「系统灵动岛」开关。
+- 关于「应用内不弹胶囊」：ColorOS 默认在来源应用处于前台时不显示流体云胶囊（系统策略，第三方应用无法绕过；参考 ColorOS 增强模块中「前台应用内保留流体云胶囊」这类需额外授权的选项）。因此在应用内到点时，提醒会以**通知 + 立即自动播放提示音频**的方式准时送达，离开应用后即恢复为流体云胶囊 / 通知。OPPO Reno14（ColorOS 17）真机上的流体云表现待实测。
 
 ### 5. 自定义提醒内容（文字 / 音频）
 - 设置页「睡前提醒」每项下方有「自定义内容」入口，可为上床提醒、放下手机提醒分别设置：
   - **提示文字**：最多 60 字；留空时使用默认文案。规则：不添加音频时只提示文字；文字也没填时提示默认内容（默认文案）。
-  - **提示音频**：通过系统文件选择器（SAF）选择，选择器以 `*/*` 打开，可以浏览手机里的**全部文档**（不被 `audio/*` 过滤隐藏）；选择后按 MIME 类型与扩展名校验格式（音频支持 mp3、wav、m4a、aac、ogg、oga、opus、flac、amr、awb、mid、midi、mka 等），选错格式会提示「不支持的文件格式，请选择音频文件（mp3、wav、m4a、aac、flac、ogg 等）」，读取失败会提示「导入失败，请换一个文件重试」。导入到应用私有目录 `files/reminder_media/`，到点展开灵动岛卡片后循环播放，卡片上显示「正在播放：文件名」声波徽标。
-- 由于手机系统灵动岛（实时更新 / 流体云）不支持展示视频，本轮移除了「添加视频」功能：界面、数据（DataStore 不再读写 video 键值）、媒体存储与灵动岛均只保留文字与音频，旧版本残留的视频键值会被忽略，不再生效。
-- 对话框底部「预览灵动岛」可立即弹出同一张灵动岛卡片预览效果（默认先显示胶囊，点按或下拉后展开；不写打卡记录、不排闹钟，关闭预览也不会改动任何真实提醒状态）。
+  - **提示音频**：通过系统文件选择器（SAF）选择，选择器以 `*/*` 打开，可以浏览手机里的**全部文档**（不被 `audio/*` 过滤隐藏）；选择后按 MIME 类型与扩展名校验格式（音频支持 mp3、wav、m4a、aac、ogg、oga、opus、flac、amr、awb、mid、midi、mka 等），选错格式会提示「不支持的文件格式，请选择音频文件（mp3、wav、m4a、aac、flac、ogg 等）」，读取失败会提示「导入失败，请换一个文件重试」。导入到应用私有目录 `files/reminder_media/`，到点后**立即循环播放**（无需任何点击），最长约 3 分钟，打卡、延迟或关闭提醒后立即停止。
+- 对话框底部「预览提醒」会立即发送一条带「（预览）」标题的真实通知（走当前生效的通知 / 系统灵动岛路径）并播放草稿音频（未保存也生效，不写打卡记录、不排闹钟）；关闭预览可通过通知上的「关闭预览」按钮，或直接关闭对话框（`DisposableEffect` 自动撤销预览通知并停止预览音频），不会改动任何真实提醒状态。
 - 保存时写入 DataStore，并自动删除被替换或移除的旧音频文件；更换选择时未保存的草稿文件也会被清理。清除本地数据时一并删除全部音频文件。
-- 无音频时灵动岛（及系统灵动岛卡片）只显示文字（自定义文字，或留空时的默认文案），不播放任何提示音。
+- 无音频时只发普通通知（不启动前台服务、不播放自定义音频，通知渠道自带系统提示音），Notification 上不显示静音；有音频时通知静音（`setSilent(true)`，仅前台服务通知）+ 音频服务负责出声，避免双重提示音。
 
-### 6. 灵动岛悬浮提醒与锁屏全屏提醒
-- **灵动岛卡片**（`ReminderIsland`）：到点时先在屏幕顶部居中出现深色玻璃**胶囊**（图标 + 提醒标题 +「点按或下拉展开」+ 呼吸圆点），位置在状态栏下方（悬浮窗 y 偏移 = 状态栏 / 刘海安全区高度，Activity 路径使用 `statusBarsPadding()`），不会被状态栏拦截触摸，更容易点到；不会自动展开，也不会提前播放任何声音；用户**点按胶囊**或**按住胶囊向下拉**（下拉时外壳实时跟随手指形变展开）后，展开为完整卡片（展开后音频才开始播放）。卡片顶部中央有一条短横握把（上滑提示），自上而下为：握把 + 图标徽章 + 提醒标题 + 「每天 22:30 · 灵动岛提醒」+ 关闭按钮、提示文字、可选声波徽标、「我已上床 / 我放下手机了」主按钮、「10 分钟后再提醒」。从系统灵动岛通知点开的卡片直接以**展开态**出现（`startExpanded = true`，系统胶囊已充当收起态），点按 / 下拉的胶囊流程保持不变。
-- **苹果风格形变动画**：参考 [oksr/react-dynamic-island](https://github.com/oksr/react-dynamic-island) 与 [JotnarDev/material-island](https://github.com/JotnarDev/material-island) 的思路——不再用两个独立视图交叉淡入淡出，而是让**同一个玻璃外壳**在胶囊与卡片之间连续形变：一个 `morph` 进度（0 = 胶囊，1 = 卡片）同时驱动外壳宽度、高度、圆角（19dp → 34dp）按 `lerp` 形变（自定义 `Layout` 在测量阶段按进度计算尺寸，绘制阶段读取进度画渐变玻璃、高光边框与阴影，不触发逐帧重组）；内容随进度淡入淡出并轻微缩放（胶囊内容在进度 0.20–0.55 间淡出缩小、卡片内容在 0.45–0.85 间从顶部锚点淡入放大）。所有过渡由弹簧驱动，并支持把当前速度作为初始速度传入（随时可被新手势打断）：展开 `dampingRatio 0.70 / stiffness 300`（约 4.6% 回弹，Q 弹的「液态」展开）；收起 `dampingRatio 0.95 / stiffness 480`（不回弹、快速「吸回」胶囊）；松手回位 `0.78 / 380`。点按胶囊与上滑收起共用这套形变弹簧。
-- **解锁状态**：未走系统灵动岛时，到点后由前台服务 `ReminderOverlayService`（`foregroundServiceType=mediaPlayback`）通过 `WindowManager` 添加 `TYPE_APPLICATION_OVERLAY` 悬浮窗（`FLAG_NOT_FOCUSABLE`、`FLAG_LAYOUT_IN_SCREEN`、适配刘海短边），显示在其他应用和桌面之上；前台服务通知保持静默，不会出现重复的通知横幅。需要「显示在其他应用上层」权限且应用内「灵动岛悬浮提醒」开关打开；不可用、前台服务启动失败或悬浮窗添加失败时都会回落到高优先级通知（带系统提示音），不会静默丢失提醒。
-- **锁屏状态**：到点后发送带 `fullScreenIntent` 的通知（走无声高优先级渠道「锁屏灵动岛提醒」，不带静默标志，避免 Android 15 抑制全屏 Intent，也不会与自定义音频重叠），`ReminderIslandActivity`（透明、显示在锁屏之上并点亮屏幕）弹出同一张灵动岛卡片；需要「全屏通知」权限且应用内「锁屏全屏提醒」开关打开，关闭时锁屏只显示普通高优先级通知。只要锁屏正在显示（含滑动锁），都走全屏灵动岛而不是被 Keyguard 遮住的悬浮窗。
-- 卡片交互：胶囊状态**点按**或**按住向下拉**（拖动行程 72dp，拖过约 30% 或快速下拉松手即展开）→ 外壳随手指实时变大变圆，松手以展开弹簧成形为卡片；**在卡片任意位置按住上滑**（行程 72dp，上滑超过约 33% 或快速上滑松手）→ 外壳随手指实时缩小并吸回顶部胶囊，音频立即停止，提醒保持未处理状态（已发标记保留，服务继续运行，可再次点按或下拉展开，音频重新开始播放）；滑动距离不够时松手会以回位弹簧弹回原位；主按钮 → 写入对应打卡并撤销灵动岛与通知、顺延闹钟；「10 分钟后再提醒」→ 10 分钟后再次触发（贪睡状态持久化，进程被杀或重启后仍保留）；右上角 × → 关闭卡片与通知，不打卡、不贪睡，并清除当天该提醒的已发标记。
-- 悬浮窗内的 Compose 自带 `LifecycleOwner / SavedStateRegistryOwner / ViewModelStoreOwner`（`SavedStateRegistryController.performAttach()` + `performRestore(null)` 后才能进入 CREATED 状态），服务停止或卡片动作完成后立即移除窗口并释放音频播放器。
+### 6. 提醒送达机制：即弹即播、杀后台也准时、点开回首页
+- **即弹即播**：有自定义音频时，到点后 `ReminderAlert.deliver` 启动 `ReminderAudioService`（`foregroundServiceType=mediaPlayback`）：在 `startForeground` 的同一步把提醒通知作为前台服务通知发出（Android 16+ 时即上述可提升的实时更新通知），并立即创建 `MediaPlayer`（`USAGE_ALARM` + `CONTENT_TYPE_MUSIC`、`PARTIAL_WAKE_LOCK`、`isLooping=true`）开始循环播放——不需要展开、不需要点击任何地方。启动失败（如极端情况下禁止后台前台服务）自动回落为直接发通知；没有可播放的音频文件也会回落为发通知。最迟 180 秒后自动停止播放并用 `STOP_FOREGROUND_DETACH` 停止前台服务（通知保留，可继续点按操作或划掉）；`onDestroy` 时兜底移除前台通知。模拟器实测：闹钟 15:15:00 触发，同秒 `ReminderAudioService isForeground=true foregroundId=2001 types=0x2`，`dumpsys audio` 中 `MediaPlayer state:started usage=USAGE_ALARM`。
+- **杀后台也准时**：借助 `setAlarmClock` 精确闹钟（Doze 不延迟）+ `USE_EXACT_ALARM`（安装即授予）+ 系统对闹钟广播的 10 秒临时放行（`ALARM_MANAGER_ALARM_CLOCK`），即使进程已被划掉（`am kill` 后 `pidof` 为空），到点系统仍会拉起进程投递 `ReminderReceiver` → 立即启动前台服务弹通知 + 播放音频。实测日志：`Start proc ... for broadcast ReminderReceiver`、`Background started FGS: Allowed ... code:ALARM_MANAGER_ALARM_CLOCK`，冷启动到音频开始约 1 秒。ColorOS 会额外限制「自启动」与后台耗电，设置页新增「自启动」行（`SettingsLinkRow`，点击依次尝试 ColorOS 自启动管理页 `com.coloros.safecenter` / `com.oppo.safe` 的已知组件，找不到时回落到系统「应用信息」页），并在底部说明中给出「流体云」「自启动」「后台运行」的设置路径。
+- **点开回首页**：通知的 `contentIntent` 指向 `MainActivity.reminderIntent`（携带 `EXTRA_OPEN_HOME` + `EXTRA_REMINDER_TAP` + 提醒类型；`onNewIntent` / 首次 `onCreate` 均处理）。无论应用当时停在哪个页面或在后台，点击后都会切回底部导航的「首页」，并通过 `EXTRA_REMINDER_TAP` 关闭该提醒（清除已发标记、撤销通知、停止音频并重排闹钟）；预览通知则只关闭预览。
+- **动作按钮**：普通提醒 3 个——「我已上床 / 我放下手机了」（写入当前时间打卡并顺延闹钟）、「10 分钟后再提醒」（清已发标记 + 排 10 分钟后的精确闹钟，贪睡状态持久化）、「关闭提醒」（清已发标记）；预览通知 1 个——「关闭预览」。
+- **Android 17（API 37）后台音频限制**：官方要求 targetSdk 37 应用在后台启动音频类前台服务需具备 while-in-use 能力，除非应用拥有精确闹钟权限且播放 `USAGE_ALARM` 音频流——本应用的「已授予精确闹钟 + `USAGE_ALARM`」正好落在该豁免内，因此到点从后台启动 `mediaPlayback` 前台服务播放闹钟音频在 Android 17 上依然合法。
 
 ### 7. 历史记录（日历）
 - 以月历形式展示，周一为一周起始，顶部显示月份与本月摘要（如「打卡成功 1 天 · 部分 1 天」或「这个月还没有打卡记录」）。
@@ -120,14 +118,14 @@ E:\Goodnight
 ### 10. 设置页与底部导航
 - 底部导航为居中的 iOS 风格液态玻璃悬浮胶囊：四个入口（首页 / 历史 / 统计 / 设置）均为图标 + 文字，选中项有独立的胶囊高亮滑片（弹簧动画在各项间滑动）、图标弹跳放大与配色过渡，胶囊带模糊、折射与柔和阴影。
 - 睡前提醒：每项为「开关 + 当前时间与提示文案（自定义文字或默认文案）+ 红字警告（通知 / 后台被关闭时提醒）+ 自定义内容入口（显示文字摘要与音频标记）」，备注说明提醒时间跟随首页「今日计划」。
-- 「权限与后台」五个开关（Android 16+ 另有第六个「系统灵动岛」开关）都支持在应用内直接开启和关闭，关闭立即生效、打开缺少系统权限时自动引导授权，从系统设置返回（ON_RESUME）自动刷新系统权限状态：
-  - 通知权限（总开关）：关闭后到点不弹灵动岛也不发通知（闹钟保留），提示「已关闭提醒通知，不再弹出任何提醒」；打开时若无通知权限则请求授权或跳系统设置。
-  - 系统灵动岛（仅 Android 16+ 显示，默认开）：开启时提醒优先以系统实时更新 / 流体云（OPPO）展示；副标题按状态显示「已开启，提醒会显示在系统灵动岛（实时更新 / 流体云）」/「需要允许「实时更新 / 流体云」才能在系统灵动岛显示」/「已关闭，提醒改用应用内灵动岛卡片与通知栏」。打开时若系统尚未允许本应用发布实时更新，会提示「请在系统设置中为本应用允许「实时更新 / 流体云」」并直接跳转系统「实时更新 / 流体云」设置页（依次尝试 `MANAGE_APP_PROMOTED_NOTIFICATIONS`、`APP_NOTIFICATION_PROMOTION_SETTINGS`，找不到时回退到应用通知设置）；关闭时提示「已关闭系统灵动岛，改用应用内灵动岛卡片」。
-  - 灵动岛悬浮提醒：关闭后提醒只用通知；打开时若缺少「显示在其他应用上层」则跳转系统授权页。系统灵动岛生效时副标题为「已开启，系统灵动岛不可用时在屏幕顶部弹出」。
-  - 锁屏全屏提醒：关闭后锁屏只显示普通通知；打开时若缺少「全屏通知」则跳转系统授权页。系统灵动岛生效时副标题为「已开启，系统灵动岛不可用时在锁屏弹出卡片」。
-  - 闹钟和提醒：关闭后立即改用非精确闹钟（可能延迟几分钟到 1 小时）；打开时若未允许则跳转系统「闹钟和提醒」页。
+- 「权限与后台」五个入口（Android 16+ 另有「系统灵动岛」开关）都支持在应用内直接开启和关闭，关闭立即生效、打开缺少系统权限时自动引导授权，从系统设置返回（ON_RESUME）自动刷新系统权限状态：
+  - 通知权限（总开关）：开启时副标题「已开启，到点会弹出提醒通知并自动播放提示音频」；关闭后到点不弹灵动岛也不发通知（闹钟保留），提示「已关闭提醒通知，不再弹出任何提醒」；打开时若无通知权限则请求授权或跳系统设置。
+  - 系统灵动岛（仅 Android 16+ 显示，默认开）：副标题按状态显示「已开启，提醒会显示在系统灵动岛（实时更新 / 流体云）」/「需要允许「实时更新 / 流体云」才能显示在系统灵动岛」/「已关闭，提醒改用通知栏显示」。打开时若系统尚未允许本应用发布实时更新，会提示「请在系统设置中为本应用允许「实时更新 / 流体云」」并跳转系统「实时更新 / 流体云」设置页（`Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`）；关闭时提示「已关闭系统灵动岛，提醒改用通知栏显示」。
+  - 闹钟和提醒：关闭后立即改用非精确闹钟（可能延迟几分钟到 1 小时）；打开时若未允许则跳转系统「闹钟和提醒」页（Android 13+ 因 `USE_EXACT_ALARM` 安装即授予，默认已开启）。
   - 后台运行：打开时若未忽略电池优化则弹出系统「要允许应用一直在后台运行吗？」弹窗；关闭后立即取消全部闹钟、贪睡失效，到点不会弹出提醒。
-  - 底部注明 Android 16+ 系统灵动岛（流体云）的开启路径（设置 > 通知 > 流体云）以及 OPPO / ColorOS「自启动」「悬浮窗」「应用耗电管理」建议。
+  - 自启动（链接行，无开关）：说明「OPPO / 一加 / 真我 需允许自启动，划掉后台后仍能准时收到提醒；点击前往系统设置」，点击依次尝试 ColorOS 自启动管理页（`com.coloros.safecenter`、`com.oppo.safe` 的已知组件），都不可用时回落到系统「应用信息」页；均失败时提示「未找到自启动设置页，请在系统设置中允许「今夜好眠」自启动」。
+  - 底部注明：以上开关可直接开启或关闭、缺权限时引导授权；到点后提醒以系统灵动岛（Android 16+ 实时更新 / OPPO 流体云）或通知栏弹出并自动循环播放自定义提示音频；OPPO / ColorOS 建议同时开启「流体云」（设置 > 通知 > 流体云）、「自启动」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），划掉后台后仍能准时收到提醒；并如实说明「在应用内时，ColorOS 默认不会显示流体云胶囊，提醒会通过通知和提示音送达」。
+  - 已移除的旧设置项：「灵动岛悬浮提醒」「锁屏全屏提醒」开关及相关悬浮窗 / 全屏通知授权跳转随自定义灵动岛一并删除。
 - 主题切换：跟随系统 / 浅色 / 深色（暖白米色浅咖 / 柔和深色夜间主题）；首页右上角月亮按钮可一键在浅色与深色之间直接切换，与设置页双向同步。
 - 清除本地数据：两次确认弹窗后清空 Room、DataStore、已发提醒与贪睡状态、自定义提醒音频文件与所有闹钟。
 - 关于：应用名与版本号（来自 BuildConfig）、作者（GitHub：aaaluan）、联系方式（微信：z2172438863，轻点整行即可复制微信号并弹出提示）。
@@ -138,7 +136,7 @@ E:\Goodnight
 
 ### 12. 数据与隐私
 - 所有数据仅保存在本机（Room 数据库 `goodnight.db` + DataStore `user_settings` + 自定义提醒音频 `files/reminder_media/`），无账号、无登录、无服务器、无广告、无第三方统计 SDK。
-- 权限共 9 项：`POST_NOTIFICATIONS`（通知）、`POST_PROMOTED_NOTIFICATIONS`（Android 16+ 系统灵动岛 / 实时更新，普通权限、不弹窗）、`SCHEDULE_EXACT_ALARM`（准点提醒）、`RECEIVE_BOOT_COMPLETED`（重启恢复提醒）、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（后台稳定）、`SYSTEM_ALERT_WINDOW`（灵动岛悬浮窗）、`USE_FULL_SCREEN_INTENT`（锁屏全屏提醒）、`FOREGROUND_SERVICE` 与 `FOREGROUND_SERVICE_MEDIA_PLAYBACK`（灵动岛前台播放音频）。
+- 权限共 9 项：`POST_NOTIFICATIONS`（通知）、`POST_PROMOTED_NOTIFICATIONS`（Android 16+ 系统灵动岛 / 实时更新，普通权限、不弹窗）、`USE_EXACT_ALARM`（Android 13+ 安装即授予的精确闹钟，用于准点提醒）、`SCHEDULE_EXACT_ALARM`（仅 `maxSdkVersion="32"`，Android 12/12L 上的精确闹钟）、`RECEIVE_BOOT_COMPLETED`（重启恢复提醒）、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（后台稳定）、`FOREGROUND_SERVICE` 与 `FOREGROUND_SERVICE_MEDIA_PLAYBACK`（到点播放提示音频的前台服务）、`WAKE_LOCK`（熄屏播放音频时保持唤醒）。已不再声明 `SYSTEM_ALERT_WINDOW`（悬浮窗）与 `USE_FULL_SCREEN_INTENT`（全屏通知）。
 
 ## 构建方式
 
@@ -272,18 +270,31 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 | 通知渠道：`dumpsys notification` 可见新渠道 `island_live`（系统灵动岛提醒，IMPORTANCE_LOW=2、无声音无振动、mShowBadge=false）；API 35 上 `canPostPromotedNotifications()` 为 false，提醒全部回落到原有路径 | 通过 |
 | Release 包（1.1.0 / versionCode 2，R8 压缩 + v2 签名全新安装）：设置 → 关于显示「版本 1.1.0」；`aapt2` 核对权限含 `POST_PROMOTED_NOTIFICATIONS`；开启上床提醒并把计划上床时间改为 13:50 → 精确闹钟排到 13:50:00（`exactAllowReason=permission`） | 通过 |
 | Release 包真实到点闹钟（13:50:00）：前台停在首页 → 到点自动弹出胶囊「上床提醒 点按或下拉展开 ●」（frame `[306,36][594,105]`，状态栏出现常驻月亮图标）→ 点按展开为文字卡片「每天 13:50 · 灵动岛提醒」（frame `[135,36][765,395]`、顶部握把、默认文案、「我已上床」、「10 分钟后再提醒」、×，无视频区）→ 点「我已上床」→ 悬浮窗 0 个，首页显示「连续坚持 1 天」「已上床 · 已打卡 · 13:50 · 再点取消」「今天辛苦了，晚安。」，下一次上床闹钟自动排到 2026-12-28 13:50:00 精确闹钟 | 通过 |
+| 1.2.0 设置页（debug，API 35）：睡前提醒两项 + 自定义内容；「权限与后台」只有 通知权限（副标题「已开启，到点会弹出提醒通知并自动播放提示音频」）/ 闹钟和提醒 / 后台运行 / 自启动（链接行，副标题「OPPO / 一加 / 真我 需允许自启动，划掉后台后仍能准时收到提醒；点击前往系统设置」）；不再有「灵动岛悬浮提醒」「锁屏全屏提醒」；底部段落为新的流体云 / 自启动 / 后台运行 / 应用内说明 | 通过 |
+| 自定义内容对话框（上床提醒）：新副标题「自定义文字和音频，到点后以系统灵动岛或通知弹出，并自动播放音频。」；输入「Time for bed test」（17/60）→ 文件选择器仍以 `*/*` 列出全部文档 → 选 night.wav 成功（「night.wav 更换 ×」）；点「预览提醒」→ 前台服务 `ReminderAudioService isForeground=true foregroundId=11001 types=0x2`，通知 11001「上床提醒（预览）/ Time for bed test」+ 渠道 `bed_reminder` + 颜色 `#ffb08968` + 月亮小图标 + 启动图标大图标 + 动作「关闭预览」，`dumpsys audio` 中 `MediaPlayer state:started usage=USAGE_ALARM` 立即播放（无需任何点击）；**点通知上「关闭预览」** → 通知、服务、音频全部清零；再次预览后直接点「取消」关闭对话框（`onDispose`）→ 同样全部清零 | 通过 |
+| 保存自定义内容 → 提示「已保存提醒内容」，行副标题变「每天 22:30 · Time for bed test」「自定义内容 文字「Time for…」· 音频」 | 通过 |
+| 精确闹钟调度：`dumpsys alarm` 中上床提醒为 `RTC_WAKEUP ... window=0 exactAllowReason=policy_permission`，并带有 `Alarm clock:` 段（`triggerTime` + `showIntent=PendingIntent ... startActivity`），同时列入「Next wake from idle」 | 通过 |
+| **应用内**真实到点（上床提醒 15:15，自定义文字 + night.wav，前台停在首页）：15:15:00 准时触发，无需任何点击 → 通知 2001「上床提醒 / Time for bed test」（`flags=ONLY_ALERT_ONCE\|NO_CLEAR\|FOREGROUND_SERVICE`、`actions=3`、`color=0xffb08968`）立即出现，`ReminderAudioService isForeground=true foregroundId=2001 types=0x2`，`MediaPlayer state:started usage=USAGE_ALARM content=CONTENT_TYPE_MUSIC` 同秒开始循环播放 | 通过 |
+| 切到设置页后展开通知栏 → 通知卡片：月亮小图标 +「今夜好眠」、标题「上床提醒」、正文「Time for bed test」、启动图标大图标、三个按钮「我已上床」「10 分钟后再提醒」「关闭提醒」；点通知正文 → 应用直接回到**首页**（底部导航选中「首页」），通知 / 服务 / 音频全部清零 | 通过 |
+| **杀掉后台进程**后真实到点（debug，上床提醒 15:20，自定义文字 + night.wav）：按 HOME 后 `am kill com.jinye.haomian`（`pidof` 为空）→ 15:20:00.023 系统冷启动进程投递 `ReminderReceiver`（logcat `Start proc ... for broadcast ReminderReceiver`）→ 15:20:01 `Background started FGS: Allowed ... code:SYSTEM_ALLOW_LISTED` → 通知 2001 + `ReminderAudioService` 前台 + `MediaPlayer state:started`（pid 为新进程）自动弹出并播放，桌面状态栏出现月亮图标，logcat 无 FATAL / `ForegroundServiceStartNotAllowedException` | 通过 |
+| 动作按钮广播（debug `am broadcast`）：`ACTION_CHECK_IN`（bed）→ 写入上床打卡（首页「已打卡 · 15:20 · 再点取消」「连续坚持 1 天」「今天辛苦了，晚安。」），通知 / 服务 / 音频清零，上床闹钟重排到次日 15:20:00；`ACTION_SNOOZE`（phone_down，先用 `ACTION_REMINDER` 显式广播触发默认文案提醒 2002）→ 通知 2002 撤销，排上 10 分钟后（15:31:52.898）的 `Alarm clock` 精确闹钟，上床闹钟不变；再次 `ACTION_REMINDER` → 2002 重新弹出且闹钟回到次日 22:45；`ACTION_DISMISS` → 通知撤销并清除已发标记（再次 `ACTION_REMINDER` 仍能弹出） | 通过 |
+| 无自定义音频的提醒（放下手机提醒，默认文案）：显式广播触发 → 只发普通高优先级通知 2002（渠道 `phone_reminder`、`AUTO_CANCEL`、`actions=3`），不启动前台服务、无 `MediaPlayer` | 通过 |
+| 设置页「自启动」行点击（API 35 模拟器无 ColorOS 组件）→ 回落到系统「应用信息」页（今夜好眠），返回正常，无崩溃 | 通过 |
+| Release 包（1.2.0 / versionCode 3，R8 压缩 + v2 签名全新安装）：`dumpsys package` 显示 versionName=1.2.0、`USE_EXACT_ALARM: granted=true`；`aapt2` 核对权限为 9 项（无 `SYSTEM_ALERT_WINDOW` / `USE_FULL_SCREEN_INTENT`，`SCHEDULE_EXACT_ALARM` 带 `maxSdkVersion=32`）；设置 → 关于显示「版本 1.2.0」；对话框预览提醒（night.wav）→ 通知 11001 + 前台服务 + 音频立即播放 → 通知栏点「关闭预览」→ 全部清零 | 通过 |
+| Release 包**应用内**真实到点（15:25，自定义文字「Release test」+ night.wav，前台停在设置页）：通知卡片（月亮小图标 +「今夜好眠」、「上床提醒 / Release test」、三按钮、启动图标大图标）出现 + `MediaPlayer state:started` 自动播放；点通知 → 直接回到**首页**，通知 / 服务 / 音频清零 | 通过 |
+| Release 包**杀掉后台**后真实到点（15:30，HOME 后 `am kill`，`pidof` 为空）：15:30:00.253 logcat `Background started FGS: Allowed ... code:ALARM_MANAGER_ALARM_CLOCK`，新进程 pid 启动，通知 2001 + 前台服务 + `MediaPlayer state:started` 自动出现；回到应用后在通知栏点「我已上床」→ 首页「已打卡 · 15:30」「连续坚持 1 天」「今天辛苦了，晚安。」，通知 / 服务 / 音频清零，上床闹钟重排到 2026-12-28 15:30:00 | 通过 |
 
-测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，均未入库）。
+测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，round-8 `221-r8-home-fresh.png` … `259-r8-release-about.png`，均未入库）。
 
 ## 已知问题与系统权限限制说明
 
-- **系统灵动岛（Android 16+ 实时更新 / OPPO 流体云）**：1.1.0 新增的系统灵动岛接入依赖 Android 16（API 36）的 Live Updates API，本地 MuMu 模拟器为 Android 15（API 35），无法实际弹出系统胶囊，只验证了 `island_live` 渠道创建、API 35 不进实时更新分支的降级逻辑、系统灵动岛通知动作按钮的广播路径；OPPO Reno14（ColorOS 17）真机上的流体云展示、点按卡片直接展开与「我已上床 / 10 分钟后再提醒」按钮待实测。ColorOS 默认关闭第三方应用的流体云，需在「设置 > 通知 > 流体云」中为本应用开启（或从设置页「系统灵动岛」开关一键跳转）；未开启或系统不支持时自动回落到应用内灵动岛 / 通知，不会漏提醒。系统灵动岛卡片由系统绘制，不能展示视频也不能播放自定义音频，音频只在应用内卡片展开后播放。
-- **真机未验证**：整套实测在 MuMu 模拟器（Android 15 / API 35）上完成，没有 OPPO Reno14 / ColorOS 17 真机。ColorOS 的后台管理比原生 Android 更严格，首次在真机安装后建议按设置页提示，在「应用耗电管理」里允许自启动和后台运行，并保持「闹钟和提醒」「通知权限」开启。
+- **系统灵动岛（Android 16+ 实时更新 / OPPO 流体云）**：1.2.0 起所有提醒统一走系统通知 / 系统灵动岛。本地 MuMu 模拟器为 Android 15（API 35），无法实际弹出 Android 16 实时更新胶囊，只验证了 `island_live` 渠道创建与「通知 + 立即自动播放音频 + 动作按钮 + 点按回首页」的完整链路（与实时更新共用同一套构建代码，仅渠道与 `setRequestPromotedOngoing(true)` / `setShortCriticalText` 分支不同）；OPPO Reno14（ColorOS 17）真机上的流体云胶囊展示、展开卡片与按钮待实测。ColorOS 默认关闭第三方应用的流体云：需在「设置 > 通知 > 流体云」中为本应用开启（或从设置页「系统灵动岛」开关一键跳转）。
+- **应用内不显示流体云胶囊**：ColorOS 默认在来源应用处于前台时不显示流体云胶囊，这是系统策略，第三方应用无法绕过。因此应用内到点时，提醒通过通知栏通知 + 立即自动循环播放的提示音频送达（不需要点击）；离开应用后系统会正常显示胶囊 / 通知。这是与「微信级」体验唯一的已知系统级差异。
+- **杀后台后能否送达取决于 ColorOS 自启动与后台策略**：原生 Android 上 `setAlarmClock` 闹钟 + `USE_EXACT_ALARM` 可保证进程被杀后仍准点唤醒（已在模拟器验证）；但 ColorOS 会额外拦截被划掉应用的自启动与后台行为，首次安装后请在「设置 > 应用 > 自启动」允许「今夜好眠」（设置页「自启动」行可一键跳转）并允许「后台运行」（设置页开关），否则划掉后台后可能收不到提醒。强行停止（系统设置里的「强行停止」）会清空全部闹钟并禁止广播直到再次打开应用，任何应用（包括微信）都无法绕过。
+- **真机未验证**：整套实测在 MuMu 模拟器（Android 15 / API 35）上完成，没有 OPPO Reno14 / ColorOS 17 真机。ColorOS 的后台管理比原生 Android 更严格，首次在真机安装后建议按设置页提示，在「应用耗电管理」里允许自启动和后台运行，并保持「闹钟和提醒」「通知权限」「流体云」开启。
 - **通知权限**（Android 13+ 默认关闭）：未授权期间提醒不会出现。打开提醒开关时会请求授权；若已在系统里永久拒绝，会提示去系统设置开启。
-- **精确闹钟 / 闹钟和提醒**（Android 12+ 新装应用默认不授予）：未允许时自动降级为 `setAndAllowWhileIdle`（系统可能延迟数分钟到 1 小时），「闹钟和提醒」开关显示为关闭态、睡前提醒卡片下方有红字提示，打开该开关会跳转系统授权页。注意：撤销该权限时 Android 会直接停止应用并取消其闹钟，这是系统行为。
-- **灵动岛悬浮窗**：需要「显示在其他应用上层」（ColorOS 对应「悬浮窗」）；部分 ColorOS 版本还会拦截后台弹出界面，需在「应用管理 > 今夜好眠 > 权限」中允许「后台弹出界面」。未授权或关闭「灵动岛悬浮提醒」时自动回落到高优先级通知，不会漏提醒。
-- **锁屏全屏提醒**：需要「全屏通知」权限（Android 14+），ColorOS 上还可能受锁屏通知设置影响；未授权或关闭「锁屏全屏提醒」时锁屏只显示普通高优先级通知。锁屏全屏通知走独立的高优先级无声渠道「锁屏灵动岛提醒」（`island_fullscreen`）：Android 15 会对 `setSilent(true)` 的通知抑制全屏 Intent（`FSI suppressed: suppressive group alert behavior`），所以既不带静默标志也不播放通知提示音，锁屏时由灵动岛卡片（含自定义音频）负责提醒。Keyguard 窗口层级高于 `TYPE_APPLICATION_OVERLAY` 悬浮窗，因此只要锁屏正在显示（包括 `isDeviceLocked=false` 的滑动锁）都走全屏灵动岛，而不是不可见的悬浮窗。
-- **灵动岛前台服务**：`ReminderOverlayService` 以 `mediaPlayback` 类型前台服务运行（通知静默），Android 15+ 对 `mediaPlayback` 前台服务有时长限制（默认约 6 小时），卡片在用户点击按钮 / 关闭或打卡成功后立即停止，正常使用不会触及该限制。
+- **精确闹钟 / 闹钟和提醒**：Android 13+ 使用 `USE_EXACT_ALARM`（安装即自动授予、用户不可撤销），「闹钟和提醒」默认已开启，无需手动授权；关闭应用内「闹钟和提醒」开关后自动降级为 `setAndAllowWhileIdle`（系统可能延迟数分钟到 1 小时）并显示红字提示。Android 12/12L 使用 `SCHEDULE_EXACT_ALARM`（可被撤销），未允许时同样降级，打开开关会跳转系统授权页。
+- **提醒前台服务**：`ReminderAudioService` 以 `mediaPlayback` 类型前台服务运行，负责把提醒通知置为前台并循环播放闹钟音频，最长 180 秒后自动停止播放（`STOP_FOREGROUND_DETACH` 保留通知），`onDestroy` 兜底移除前台通知。Android 17（API 37）要求后台音频前台服务具备 while-in-use 能力，但应用拥有精确闹钟权限且播放 `USAGE_ALARM` 音频流时豁免；打卡、延迟或关闭提醒后服务立即停止。
 - **手动改时间 / 时区**：`BOOT_COMPLETED`、`MY_PACKAGE_REPLACED`、`TIME_SET`、`TIMEZONE_CHANGED` 属于 Android 8+ 仍可送达清单接收器的豁免广播，真机会触发 `BootReceiver` 重排。MuMu 模拟器以自身策略拦截了这类清单广播（`dumpsys activity broadcasts` 中可见 `skipped by policy ... blocked by mumu`），所以模拟器上是用 debug 包导出的 `BootReceiver` 显式广播验证重排逻辑；前台界面刷新由 `MainActivity` 的动态接收器完成，不受此限制。
 - **强行停止**：Android 会在用户「强行停止」应用后清空它的全部闹钟并禁止接收广播，直到用户再次打开应用；打开后自动恢复全部提醒。
 - **重启**：`BOOT_COMPLETED` 在开机后首次解锁时送达并重排提醒；若开机后未解锁就到了提醒时间，该次提醒要等解锁后才会弹出。

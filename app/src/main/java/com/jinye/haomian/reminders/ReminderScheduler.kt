@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import com.jinye.haomian.GoodnightApp
+import com.jinye.haomian.MainActivity
 import com.jinye.haomian.data.SleepRepository
 import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.data.prefs.UserSettingsRepository
@@ -47,7 +48,7 @@ class ReminderScheduler(
             if (snoozeAt > now && !isDone(type, snoozeDay)) {
                 val pendingIntent = buildPendingIntent(type, SleepDay.parse(snoozeDay), PendingIntent.FLAG_UPDATE_CURRENT)
                     ?: return
-                scheduleAlarm(snoozeAt, pendingIntent, exact)
+                scheduleAlarm(type, snoozeAt, pendingIntent, exact)
                 return
             }
             clearSnooze(type)
@@ -56,12 +57,21 @@ class ReminderScheduler(
         val day = nextTriggerDay(type, settings, now, zone)
         val triggerAt = SleepDay.instantFor(day, reminderTime(type, settings), zone)
         val pendingIntent = buildPendingIntent(type, day, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        scheduleAlarm(triggerAt, pendingIntent, exact)
+        scheduleAlarm(type, triggerAt, pendingIntent, exact)
     }
 
-    private fun scheduleAlarm(triggerAt: Long, pendingIntent: PendingIntent, exact: Boolean) {
+    private fun scheduleAlarm(type: ReminderType, triggerAt: Long, pendingIntent: PendingIntent, exact: Boolean) {
         if (exact) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            // Alarm-clock alarms are the strongest kind: Doze and OEM battery savers never defer
+            // them, and the system exempts their delivery from foreground-service start limits.
+            // The show intent is what opens the app when the user taps the alarm icon.
+            val showIntent = PendingIntent.getActivity(
+                appContext,
+                type.requestCode + 5000,
+                MainActivity.homeIntent(appContext),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showIntent), pendingIntent)
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
         }
@@ -79,8 +89,13 @@ class ReminderScheduler(
     }
 
     fun dismissNotification(type: ReminderType) {
+        ReminderAudioService.stop(appContext, type)
         NotificationManagerCompat.from(appContext).cancel(type.notificationId)
-        ReminderOverlayService.dismissIfShowing(type)
+    }
+
+    fun dismissPreview(type: ReminderType) {
+        ReminderAudioService.stopPreview(appContext)
+        NotificationManagerCompat.from(appContext).cancel(type.previewNotificationId)
     }
 
     fun clearFiredState() {
@@ -108,7 +123,7 @@ class ReminderScheduler(
             .remove(firedKey(type))
             .apply()
         val pendingIntent = buildPendingIntent(type, SleepDay.parse(day), PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        scheduleAlarm(until, pendingIntent, settings.exactAlarmEnabled && canScheduleExactAlarms())
+        scheduleAlarm(type, until, pendingIntent, settings.exactAlarmEnabled && canScheduleExactAlarms())
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.jinye.haomian.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -18,16 +19,20 @@ import com.jinye.haomian.domain.SleepDay
 import com.jinye.haomian.domain.StatsCalculator
 import com.jinye.haomian.domain.StreakCalculator
 import com.jinye.haomian.domain.WeeklyStats
+import com.jinye.haomian.reminders.NotificationHelper
+import com.jinye.haomian.reminders.ReminderAlert
+import com.jinye.haomian.reminders.ReminderAudioService
 import com.jinye.haomian.reminders.ReminderMediaImport
 import com.jinye.haomian.reminders.ReminderMediaStore
-import com.jinye.haomian.reminders.ReminderOverlayService
 import com.jinye.haomian.reminders.ReminderScheduler
 import com.jinye.haomian.reminders.ReminderType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -35,11 +40,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 
 class AppViewModel(
+    private val appContext: Context,
     private val sleepRepository: SleepRepository,
     private val settingsRepository: UserSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
@@ -60,6 +67,38 @@ class AppViewModel(
 
     fun refreshNow() {
         timeChangeSignals.tryEmit(Unit)
+    }
+
+    // Incremented whenever an intent asks the app to show the Home page (notification / island
+    // taps); AppRoot navigates on every new value.
+    private val _homeRequests = MutableStateFlow(0)
+    val homeRequests: StateFlow<Int> = _homeRequests.asStateFlow()
+
+    fun requestHome() {
+        _homeRequests.update { it + 1 }
+    }
+
+    fun closeReminder(type: ReminderType) {
+        reminderScheduler.clearFiredMark(type)
+        reminderScheduler.dismissNotification(type)
+    }
+
+    fun previewReminder(type: ReminderType, content: ReminderContent) {
+        viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            ReminderAlert.deliver(
+                context = appContext,
+                type = type,
+                text = type.resolveText(appContext, content),
+                audioPath = content.audioPath,
+                useSystemIsland = settings.systemIslandEnabled && NotificationHelper.canUseSystemIsland(appContext),
+                preview = true,
+            )
+        }
+    }
+
+    fun stopReminderPreview(type: ReminderType) {
+        reminderScheduler.dismissPreview(type)
     }
 
     val today: StateFlow<LocalDate> = merge(
@@ -227,26 +266,15 @@ class AppViewModel(
         viewModelScope.launch {
             settingsRepository.setNotificationsEnabled(enabled)
             if (!enabled) {
+                ReminderAudioService.stop(appContext)
                 ReminderType.entries.forEach { reminderScheduler.dismissNotification(it) }
-                ReminderOverlayService.dismissActive()
             }
             reminderScheduler.rescheduleAll()
         }
     }
 
-    fun setIslandEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.setIslandEnabled(enabled)
-            if (!enabled) ReminderOverlayService.dismissActive()
-        }
-    }
-
     fun setSystemIslandEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setSystemIslandEnabled(enabled) }
-    }
-
-    fun setFullScreenEnabled(enabled: Boolean) {
-        viewModelScope.launch { settingsRepository.setFullScreenEnabled(enabled) }
     }
 
     fun setExactAlarmEnabled(enabled: Boolean) {
@@ -260,8 +288,8 @@ class AppViewModel(
         viewModelScope.launch {
             settingsRepository.setBackgroundEnabled(enabled)
             if (!enabled) {
+                ReminderAudioService.stop(appContext)
                 ReminderType.entries.forEach { reminderScheduler.dismissNotification(it) }
-                ReminderOverlayService.dismissActive()
             }
             reminderScheduler.rescheduleAll()
         }
@@ -277,7 +305,7 @@ class AppViewModel(
         viewModelScope.launch {
             reminderScheduler.cancelAll()
             ReminderType.entries.forEach { reminderScheduler.dismissNotification(it) }
-            ReminderOverlayService.dismissActive()
+            ReminderAudioService.stop(appContext)
             sleepRepository.clearAll()
             settingsRepository.clearAll()
             reminderScheduler.clearFiredState()
@@ -290,6 +318,7 @@ class AppViewModel(
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as GoodnightApp
                 AppViewModel(
+                    appContext = app.applicationContext,
                     sleepRepository = app.container.sleepRepository,
                     settingsRepository = app.container.settingsRepository,
                     reminderScheduler = app.container.reminderScheduler,

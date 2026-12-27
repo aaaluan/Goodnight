@@ -8,19 +8,23 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import com.jinye.haomian.MainActivity
 import com.jinye.haomian.R
 
+/**
+ * The single place reminders turn into notifications. On Android 16+ every reminder can go to
+ * the Live Updates channel ([LIVE_CHANNEL_ID]) as an ongoing, promotable notification that the
+ * system shows as its island / OPPO 流体云 capsule; otherwise it uses the reminder's regular
+ * high-importance channel. The notification is styled after the app: moon icon, warm accent
+ * colour, launcher icon as the large icon and the reminder's own title/text.
+ */
 object NotificationHelper {
-
-    // Quiet high-importance channel for notifications that carry a full-screen intent.
-    // A null-sound channel stays heads-up eligible without the "silent" flag, which on
-    // Android 15 suppresses the full-screen intent ("suppressive group alert behavior").
-    const val FULLSCREEN_CHANNEL_ID = "island_fullscreen"
 
     // Low-importance silent channel for Android 16 Live Updates (system island / OPPO 流体云).
     // Promotion requires a channel above IMPORTANCE_MIN.
@@ -38,16 +42,6 @@ object NotificationHelper {
             }
             manager.createNotificationChannel(channel)
         }
-        val islandChannel = NotificationChannel(
-            FULLSCREEN_CHANNEL_ID,
-            context.getString(R.string.channel_island_name),
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = context.getString(R.string.channel_island_desc)
-            setSound(null, null)
-            enableVibration(false)
-        }
-        manager.createNotificationChannel(islandChannel)
         val liveChannel = NotificationChannel(
             LIVE_CHANNEL_ID,
             context.getString(R.string.channel_live_name),
@@ -59,6 +53,8 @@ object NotificationHelper {
             setShowBadge(false)
         }
         manager.createNotificationChannel(liveChannel)
+        // Left over from the removed lock-screen island activity.
+        manager.deleteNotificationChannel("island_fullscreen")
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -69,31 +65,55 @@ object NotificationHelper {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    fun isChannelEnabled(context: Context, type: ReminderType): Boolean {
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return true
-        val channel = manager.getNotificationChannel(type.channelId) ?: return true
-        return channel.importance != NotificationManager.IMPORTANCE_NONE
-    }
-
     /** Android 16+ Live Updates: whether the user allowed this app to promote ongoing notifications. */
     fun canPostPromotedNotifications(context: Context): Boolean =
         Build.VERSION.SDK_INT >= 36 && NotificationManagerCompat.from(context).canPostPromotedNotifications()
 
-    /**
-     * Hands the reminder to the system island (Android 16 Live Updates; OPPO ColorOS 流体云).
-     * Returns false when the system cannot promote it right now (older Android, promotion not
-     * allowed for the app, notifications disabled) so callers fall back to the in-app island
-     * or a regular notification.
-     */
-    fun showLiveReminder(context: Context, type: ReminderType, text: String): Boolean {
-        if (!hasNotificationPermission(context) || !canPostPromotedNotifications(context)) return false
+    private fun isChannelBlocked(context: Context, channelId: String): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-        val channel = manager.getNotificationChannel(LIVE_CHANNEL_ID)
-        if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val channel = manager.getNotificationChannel(channelId) ?: return false
+        return channel.importance == NotificationManager.IMPORTANCE_NONE
+    }
+
+    /**
+     * Whether reminders should be posted on the Android 16 Live Updates channel (system island /
+     * OPPO 流体云): the OS must support promotion, the user must have allowed it for the app and
+     * the live channel must not be blocked.
+     */
+    fun canUseSystemIsland(context: Context): Boolean =
+        hasNotificationPermission(context) &&
+            canPostPromotedNotifications(context) &&
+            !isChannelBlocked(context, LIVE_CHANNEL_ID)
+
+    /**
+     * Posts the reminder notification. [live] selects the Android 16 Live Updates channel (an
+     * ongoing, promotable notification shown by the system as an island / 流体云 capsule);
+     * otherwise the reminder goes to its regular high-importance channel. [silent] suppresses the
+     * channel's own sound while [ReminderAudioService] plays the custom audio. Returns false when
+     * the notification cannot be posted (permission or channel disabled).
+     */
+    fun postReminder(
+        context: Context,
+        type: ReminderType,
+        text: String,
+        live: Boolean,
+        silent: Boolean = false,
+        preview: Boolean = false,
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        if (isChannelBlocked(context, if (live) LIVE_CHANNEL_ID else type.channelId)) return false
+        val notification = buildReminderNotification(
+            context = context,
+            type = type,
+            text = text,
+            live = live,
+            silent = silent,
+            preview = preview,
+        )
         return try {
             NotificationManagerCompat.from(context).notify(
-                type.notificationId,
-                buildLiveReminderNotification(context, type, text),
+                if (preview) type.previewNotificationId else type.notificationId,
+                notification,
             )
             true
         } catch (_: SecurityException) {
@@ -101,41 +121,85 @@ object NotificationHelper {
         }
     }
 
-    private fun buildLiveReminderNotification(context: Context, type: ReminderType, text: String): Notification {
-        val title = type.title(context)
-        val builder = NotificationCompat.Builder(context, LIVE_CHANNEL_ID)
+    fun buildReminderNotification(
+        context: Context,
+        type: ReminderType,
+        text: String,
+        live: Boolean,
+        silent: Boolean,
+        preview: Boolean,
+    ): Notification {
+        val title = if (preview) {
+            context.getString(R.string.reminder_preview_title, type.title(context))
+        } else {
+            type.title(context)
+        }
+        val builder = NotificationCompat.Builder(context, if (live) LIVE_CHANNEL_ID else type.channelId)
             .setSmallIcon(R.drawable.ic_stat_moon)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(if (live) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setOngoing(true)
+            .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setContentIntent(
                 PendingIntent.getActivity(
                     context,
-                    type.requestCode + 5500,
-                    ReminderIslandActivity.expandedReminderIntent(context, type),
+                    if (preview) type.requestCode + 5600 else type.requestCode + 5500,
+                    MainActivity.reminderIntent(context, type, preview),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
-            .addAction(
+        largeIcon(context)?.let { builder.setLargeIcon(it) }
+        if (live) {
+            builder.setOngoing(true)
+            if (Build.VERSION.SDK_INT >= 36) {
+                builder.setShortCriticalText(type.title(context))
+                builder.setRequestPromotedOngoing(true)
+            }
+        } else {
+            builder.setAutoCancel(true)
+            if (silent) builder.setSilent(true)
+        }
+        builder.setDeleteIntent(
+            actionPendingIntent(
+                context = context,
+                type = type,
+                action = if (preview) ReminderReceiver.ACTION_DISMISS_PREVIEW else ReminderReceiver.ACTION_DISMISS,
+                requestCode = if (preview) type.requestCode + 8200 else type.requestCode + 8000,
+            ),
+        )
+        if (preview) {
+            builder.addAction(
+                0,
+                context.getString(R.string.island_preview_done),
+                actionPendingIntent(context, type, ReminderReceiver.ACTION_DISMISS_PREVIEW, type.requestCode + 8100),
+            )
+        } else {
+            builder.addAction(
                 0,
                 type.checkInLabel(context),
                 actionPendingIntent(context, type, ReminderReceiver.ACTION_CHECK_IN, type.requestCode + 6000),
             )
-            .addAction(
+            builder.addAction(
                 0,
                 context.getString(R.string.island_snooze),
                 actionPendingIntent(context, type, ReminderReceiver.ACTION_SNOOZE, type.requestCode + 7000),
             )
-        if (Build.VERSION.SDK_INT >= 36) {
-            builder.setShortCriticalText(title)
-            builder.setRequestPromotedOngoing(true)
+            builder.addAction(
+                0,
+                context.getString(R.string.island_close),
+                actionPendingIntent(context, type, ReminderReceiver.ACTION_DISMISS, type.requestCode + 8000),
+            )
         }
         return builder.build()
     }
+
+    private fun largeIcon(context: Context): Bitmap? = runCatching {
+        ContextCompat.getDrawable(context, R.mipmap.ic_launcher)?.toBitmap(144, 144)
+    }.getOrNull()
 
     private fun actionPendingIntent(context: Context, type: ReminderType, action: String, requestCode: Int): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
@@ -148,68 +212,5 @@ object NotificationHelper {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
-
-    fun showReminder(
-        context: Context,
-        type: ReminderType,
-        text: String,
-        silent: Boolean = false,
-        fullScreen: Boolean = false,
-    ) {
-        if (!hasNotificationPermission(context)) return
-        val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channel = manager.getNotificationChannel(type.channelId)
-        if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return
-
-        val notification = buildReminderNotification(
-            context = context,
-            type = type,
-            text = text,
-            silent = silent,
-            ongoing = false,
-            fullScreen = fullScreen,
-        )
-        try {
-            NotificationManagerCompat.from(context).notify(type.notificationId, notification)
-        } catch (_: SecurityException) {
-            // Permission was revoked between the check and the call.
-        }
-    }
-
-    fun buildReminderNotification(
-        context: Context,
-        type: ReminderType,
-        text: String,
-        silent: Boolean,
-        ongoing: Boolean,
-        fullScreen: Boolean,
-    ): Notification {
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            type.requestCode,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val builder = NotificationCompat.Builder(
-            context,
-            if (fullScreen) FULLSCREEN_CHANNEL_ID else type.channelId,
-        )
-            .setSmallIcon(R.drawable.ic_stat_moon)
-            .setContentTitle(type.title(context))
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setContentIntent(contentIntent)
-            .setAutoCancel(!ongoing)
-        if (ongoing) builder.setOngoing(true)
-        if (silent && !fullScreen) builder.setSilent(true)
-        if (fullScreen) {
-            builder.setFullScreenIntent(ReminderIslandActivity.alarmPendingIntent(context, type), true)
-        }
-        return builder.build()
     }
 }

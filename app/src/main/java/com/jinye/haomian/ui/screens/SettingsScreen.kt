@@ -918,7 +918,7 @@ private fun ReminderContentDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "选择文件时可以浏览手机里的全部文档：音频支持 mp3、wav、m4a、aac、flac、ogg 等，其他格式会提示不支持。到点弹出提醒时会立即循环播放音频，最长约 3 分钟，打卡、延迟或关闭提醒后停止；不添加音频时只提示文字，文字留空时使用默认文案。",
+                    text = "选择文件时可以浏览手机里的全部文档：音频支持 mp3、wav、m4a、aac、flac、ogg 等，其他格式会提示不支持。到点弹出提醒时会立即循环播放音频，最长约 3 分钟，打卡、延迟或关闭提醒后停止；连接耳机（有线、USB、蓝牙）时音频会收进耳机播放，未连接时通过扬声器外放；不添加音频时只提示文字，文字留空时使用默认文案。",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )

@@ -4,8 +4,8 @@
 
 - 应用名：今夜好眠
 - 包名：`com.jinye.haomian`
-- 版本：1.2.0（versionCode 3）
-- 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化；统一使用系统通知 / Android 16+ 系统灵动岛（实时更新 Live Updates / OPPO 流体云），不再包含自定义灵动岛
+- 版本：1.3.0（versionCode 4）
+- 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化；统一使用系统通知 / Android 16+ 系统灵动岛（实时更新 Live Updates / OPPO 流体云），不再包含自定义灵动岛；提醒音频走闹钟流并显式路由，连接耳机（有线 / USB / 蓝牙）时收进耳机播放
 - 技术栈：Kotlin、Jetpack Compose、Material 3、MVVM、Room、DataStore、Coroutines + Flow、Navigation Compose、AlarmManager
 - 液态玻璃：基于开源库 [Kyant0/AndroidLiquidGlass（Backdrop）](https://github.com/Kyant0/AndroidLiquidGlass) 2.0.0：背景渐变作为 backdrop 图层，卡片、按钮、底部导航通过 `drawBackdrop` 实时模糊 + 折射 + 高光；Android 12 以下自动降级为半透明实色表面。
 
@@ -29,7 +29,8 @@ E:\Goodnight
 │   │   ├── ReminderType.kt          上床提醒 / 放下手机提醒 的频道、请求码、通知 ID；自定义文字留空时回落默认文案
 │   │   ├── ReminderMediaStore.kt    导入音频到应用私有目录 files/reminder_media（按 MIME 与扩展名校验格式）、删除旧文件
 │   │   ├── NotificationHelper.kt    唯一通知出口：通知渠道（上床 / 放下手机 / 系统灵动岛常驻渠道 island_live）、权限与实时更新判断、构建统一皮肤样式的提醒通知（Android 16+ 实时更新常驻可提升通知 / 普通高优先级通知、3 个动作按钮、删除意图、预览）
-│   │   ├── ReminderAudioService.kt  短时前台服务（mediaPlayback）：到点立即以 USAGE_ALARM 循环播放自定义音频（最长 3 分钟），自身通知即提醒通知；打卡 / 延迟 / 关闭后立即停止
+│   │   ├── ReminderAudioService.kt  短时前台服务（mediaPlayback）：到点立即以 USAGE_ALARM 循环播放自定义音频（最长 3 分钟），自身通知即提醒通知；连接耳机时通过 `setPreferredDevice` 把音频收进耳机；打卡 / 延迟 / 关闭后立即停止
+│   │   ├── HeadphoneRouting.kt      耳机输出选择：从当前输出设备中按优先级挑选耳机类设备（有线耳机 / USB 耳机 / USB DAC / BLE / A2DP / 助听器 / SCO），纯逻辑 `pickType` 可单测
 │   │   ├── ReminderScheduler.kt     AlarmManager 调度（setAlarmClock 闹钟式精确闹钟 + USE_EXACT_ALARM，降级 setAndAllowWhileIdle）、取消、按睡眠日去重、跳过已完成打卡、贪睡、后台开关；到点先排下一次再弹出
 │   │   ├── ReminderAlert.kt         到点决策：有自定义音频 → 启动前台服务即弹通知并播放；否则直接发通知
 │   │   ├── ReminderActions.kt       提醒动作：打卡 / 10 分钟后再提醒 / 关闭（关闭时清除当天已发标记）/ 关闭预览
@@ -42,7 +43,7 @@ E:\Goodnight
 │       ├── theme\                   配色（暖白/米色/浅咖/夜间深色）、字体、圆角、动态渐变背景
 │       ├── components\              GlassCard、glassSurface、TimePickerDialog
 │       └── screens\                 HomeScreen / HistoryScreen / StatsScreen / SettingsScreen
-├── app\src\test\java\...            单元测试：SleepDayTest / StreakCalculatorTest / StatsCalculatorTest
+├── app\src\test\java\...            单元测试：SleepDayTest / StreakCalculatorTest / StatsCalculatorTest / HeadphoneRoutingTest
 ├── app\src\debug\AndroidManifest.xml 仅 debug 生效：临时导出提醒/开机接收器便于 adb 测试（release 不受影响）
 ├── keystore\goodnight-release.jks   发布签名（仅本机保留：keystore、keystore.properties、local.properties 均已被 .gitignore 忽略，不入库）
 └── gradle\gradle-wrapper.properties Gradle 9.5.0（腾讯云镜像）
@@ -84,7 +85,7 @@ E:\Goodnight
 ### 5. 自定义提醒内容（文字 / 音频）
 - 设置页「睡前提醒」每项下方有「自定义内容」入口，可为上床提醒、放下手机提醒分别设置：
   - **提示文字**：最多 60 字；留空时使用默认文案。规则：不添加音频时只提示文字；文字也没填时提示默认内容（默认文案）。
-  - **提示音频**：通过系统文件选择器（SAF）选择，选择器以 `*/*` 打开，可以浏览手机里的**全部文档**（不被 `audio/*` 过滤隐藏）；选择后按 MIME 类型与扩展名校验格式（音频支持 mp3、wav、m4a、aac、ogg、oga、opus、flac、amr、awb、mid、midi、mka 等），选错格式会提示「不支持的文件格式，请选择音频文件（mp3、wav、m4a、aac、flac、ogg 等）」，读取失败会提示「导入失败，请换一个文件重试」。导入到应用私有目录 `files/reminder_media/`，到点后**立即循环播放**（无需任何点击），最长约 3 分钟，打卡、延迟或关闭提醒后立即停止。
+  - **提示音频**：通过系统文件选择器（SAF）选择，选择器以 `*/*` 打开，可以浏览手机里的**全部文档**（不被 `audio/*` 过滤隐藏）；选择后按 MIME 类型与扩展名校验格式（音频支持 mp3、wav、m4a、aac、ogg、oga、opus、flac、amr、awb、mid、midi、mka 等），选错格式会提示「不支持的文件格式，请选择音频文件（mp3、wav、m4a、aac、flac、ogg 等）」，读取失败会提示「导入失败，请换一个文件重试」。导入到应用私有目录 `files/reminder_media/`，到点后**立即循环播放**（无需任何点击），最长约 3 分钟，打卡、延迟或关闭提醒后立即停止。**连接耳机（有线 / USB / 蓝牙）时音频会收进耳机播放**（见第 6 节），未连接时通过扬声器外放；对话框底部提示文案也写明了这一点。
 - 对话框底部「预览提醒」会立即发送一条带「（预览）」标题的真实通知（走当前生效的通知 / 系统灵动岛路径）并播放草稿音频（未保存也生效，不写打卡记录、不排闹钟）；关闭预览可通过通知上的「关闭预览」按钮，或直接关闭对话框（`DisposableEffect` 自动撤销预览通知并停止预览音频），不会改动任何真实提醒状态。
 - 保存时写入 DataStore，并自动删除被替换或移除的旧音频文件；更换选择时未保存的草稿文件也会被清理。清除本地数据时一并删除全部音频文件。
 - 无音频时只发普通通知（不启动前台服务、不播放自定义音频，通知渠道自带系统提示音），Notification 上不显示静音；有音频时通知静音（`setSilent(true)`，仅前台服务通知）+ 音频服务负责出声，避免双重提示音。
@@ -95,6 +96,7 @@ E:\Goodnight
 - **点开回首页**：通知的 `contentIntent` 指向 `MainActivity.reminderIntent`（携带 `EXTRA_OPEN_HOME` + `EXTRA_REMINDER_TAP` + 提醒类型；`onNewIntent` / 首次 `onCreate` 均处理）。无论应用当时停在哪个页面或在后台，点击后都会切回底部导航的「首页」，并通过 `EXTRA_REMINDER_TAP` 关闭该提醒（清除已发标记、撤销通知、停止音频并重排闹钟）；预览通知则只关闭预览。
 - **动作按钮**：普通提醒 3 个——「我已上床 / 我放下手机了」（写入当前时间打卡并顺延闹钟）、「10 分钟后再提醒」（清已发标记 + 排 10 分钟后的精确闹钟，贪睡状态持久化）、「关闭提醒」（清已发标记）；预览通知 1 个——「关闭预览」。
 - **Android 17（API 37）后台音频限制**：官方要求 targetSdk 37 应用在后台启动音频类前台服务需具备 while-in-use 能力，除非应用拥有精确闹钟权限且播放 `USAGE_ALARM` 音频流——本应用的「已授予精确闹钟 + `USAGE_ALARM`」正好落在该豁免内，因此到点从后台启动 `mediaPlayback` 前台服务播放闹钟音频在 Android 17 上依然合法。
+- **戴耳机时收进耳机（1.3.0）**：提醒音频必须继续走 `USAGE_ALARM`（Android 17 后台播放豁免 + 闹钟音量语义），而系统默认会把闹钟流固定送到扬声器，即使插着 / 连着耳机也会外放。因此 `ReminderAudioService.startPlayback` 在 `setDataSource` 之后、`prepare()` 之前调用 `AudioManager.getDevices(GET_DEVICES_OUTPUTS)` 列出当前输出设备，由 `HeadphoneRouting.pickDevice` 按优先级挑出耳机类设备（带麦有线耳机 `WIRED_HEADSET` → 有线耳机 `WIRED_HEADPHONES` → USB 耳机 `USB_HEADSET` → USB 音频设备 / DAC `USB_DEVICE` → LE Audio 耳机 `BLE_HEADSET` → 蓝牙 A2DP → 助听器 `HEARING_AID` / `BLE_HEARING_AID` → 蓝牙 SCO），再调用 `MediaPlayer.setPreferredDevice(device)`。MediaPlayer 实现 `AudioRouting`：系统 MediaPlayerService 把它转成音频输出轨道（AudioTrack）的 `setOutputDevice(deviceId)`，AudioPolicyManager 对该轨道优先使用显式指定的设备（覆盖闹钟策略默认的扬声器），并且该偏好会在轨道创建时随 `AudioOutput.updateTrack()` 一起生效，所以调用时机选在 `prepare()` 之前。没有连接耳机、或 `setPreferredDevice` 返回 false 时保持原有行为（闹钟流默认路由 = 扬声器外放）。用 logcat 标签 `ReminderAudio` 可看到选择结果：有耳机时为 `prefer output type=… id=… accepted=…`，没有耳机时为 `no headphone output; default routing`。该路由不需要任何新权限（只读设备类型，不读蓝牙名称 / 地址）。
 
 ### 7. 历史记录（日历）
 - 以月历形式展示，周一为一周起始，顶部显示月份与本月摘要（如「打卡成功 1 天 · 部分 1 天」或「这个月还没有打卡记录」）。
@@ -163,10 +165,11 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 
 ## 测试结果
 
-### 单元测试（`gradle :app:testDebugUnitTest`，21 项全部通过）
+### 单元测试（`gradle :app:testDebugUnitTest`，29 项全部通过）
 - `SleepDayTest`（5 项）：04:00 睡眠日分界、凌晨时间归属前一天、`instantFor` 把凌晨时间落到次日、日期格式化/解析往返等。
 - `StreakCalculatorTest`（8 项）：只有完成上床打卡的日期才进入成功集合、同一天不重复计入、中断后重算、今天未完成时不打断连续天数等。
 - `StatsCalculatorTest`（8 项）：本周范围（周一起）、跨午夜时间平均（22:30 与 00:30 平均为 23:30）、只完成上床打卡即算打卡成功、只记录放下手机不算成功、删除放下手机保留成功仅少间隔、删除上床减少成功天数、间隔下限为 0、只统计本周等。
+- `HeadphoneRoutingTest`（8 项，1.3.0 新增）：只有扬声器 / 空列表返回 null（走默认路由）、有线耳机优先于扬声器、无有线时选蓝牙 A2DP、有线耳机优先于 USB 与蓝牙、USB 耳机 / USB DAC 作为有线替代、BLE 耳机优先于 A2DP、SCO 兜底。
 
 ### 模拟器实测（MuMu 模拟器，Android 15 / API 35，900×1600 竖屏）
 > 手边没有 OPPO Reno14 / ColorOS 17 真机，以下均为在模拟器上实际点击、查看界面与 `dumpsys alarm / notification` 核对的结果；release 包也单独安装复测了主流程与权限流程。
@@ -283,8 +286,13 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 | Release 包（1.2.0 / versionCode 3，R8 压缩 + v2 签名全新安装）：`dumpsys package` 显示 versionName=1.2.0、`USE_EXACT_ALARM: granted=true`；`aapt2` 核对权限为 9 项（无 `SYSTEM_ALERT_WINDOW` / `USE_FULL_SCREEN_INTENT`，`SCHEDULE_EXACT_ALARM` 带 `maxSdkVersion=32`）；设置 → 关于显示「版本 1.2.0」；对话框预览提醒（night.wav）→ 通知 11001 + 前台服务 + 音频立即播放 → 通知栏点「关闭预览」→ 全部清零 | 通过 |
 | Release 包**应用内**真实到点（15:25，自定义文字「Release test」+ night.wav，前台停在设置页）：通知卡片（月亮小图标 +「今夜好眠」、「上床提醒 / Release test」、三按钮、启动图标大图标）出现 + `MediaPlayer state:started` 自动播放；点通知 → 直接回到**首页**，通知 / 服务 / 音频清零 | 通过 |
 | Release 包**杀掉后台**后真实到点（15:30，HOME 后 `am kill`，`pidof` 为空）：15:30:00.253 logcat `Background started FGS: Allowed ... code:ALARM_MANAGER_ALARM_CLOCK`，新进程 pid 启动，通知 2001 + 前台服务 + `MediaPlayer state:started` 自动出现；回到应用后在通知栏点「我已上床」→ 首页「已打卡 · 15:30」「连续坚持 1 天」「今天辛苦了，晚安。」，通知 / 服务 / 音频清零，上床闹钟重排到 2026-12-28 15:30:00 | 通过 |
+| 1.3.0 自定义内容对话框（debug，API 35）：底部提示文案更新为「…连接耳机（有线、USB、蓝牙）时音频会收进耳机播放，未连接时通过扬声器外放；…」；文件选择器导入 night.wav（「night.wav 更换 ×」）→ 点「预览提醒」→ 通知 11001 + `ReminderAudioService foregroundId=11001 types=0x2`，logcat `ReminderAudio: no headphone output; default routing`（模拟器仅有扬声器输出），`dumpsys audio` 中 `MediaPlayer state:started usage=USAGE_ALARM content=CONTENT_TYPE_MUSIC deviceIds:[2]`；点「保存」→「已保存提醒内容」，预览自动停止（服务 / 通知 / 播放清零），`files/reminder_media/bed_audio_*.wav`（105,884 字节） | 通过 |
+| 1.3.0 到点提醒播放（debug，上床提醒自定义音频 night.wav，显式广播触发）：开启上床提醒 + 后台运行后触发 → logcat `ReminderAudio: no headphone output; default routing`，前台服务 `foregroundId=2001 types=0x2`，通知 2001（`channel=bed_reminder`、`color=0xffb08968`、`actions=3`），`MediaPlayer piid:335 deviceIds:[2] state:started usage=USAGE_ALARM content=CONTENT_TYPE_MUSIC`；`ACTION_DISMISS` 后服务 / 通知 / 播放全部清零 | 通过 |
+| Release 包（1.3.0 / versionCode 4，R8 压缩 + v2 签名全新安装）：`dumpsys package` 显示 versionName=1.3.0、`USE_EXACT_ALARM: granted=true`；设置 → 关于显示「版本 1.3.0」；自定义内容对话框提示文案含耳机说明；导入 night.wav → 预览提醒 → logcat `ReminderAudio: no headphone output; default routing`（release 也保留该日志）+ `ReminderAudioService foregroundId=11001` + `MediaPlayer piid:343 state:started usage=USAGE_ALARM deviceIds:[2]`；保存后预览清零 | 通过 |
+| Release 包**应用内**真实到点（17:20，自定义音频 night.wav，前台停在首页）：17:20:00.008 `Background started FGS: Allowed ... code:PROC_STATE_TOP`（targetSdkVersion=37），17:20:00.030 `ReminderAudio: no headphone output; default routing`，通知 2001 + 前台服务 `foregroundId=2001 types=0x2` + `MediaPlayer piid:351 state:started usage=USAGE_ALARM deviceIds:[2]` 同时出现，状态栏出现月亮图标；点首页「我已经上床了」打卡 → 通知 / 服务 / 播放清零，上床闹钟重排到 2026-12-28 17:20:00 | 通过 |
+| 戴耳机路由（1.3.0 新增）：MuMu 模拟器只暴露 `speaker(2)` 输出、`cmd audio` 无连接耳机模拟命令，耳机路由分支无法在模拟器上执行；由 `HeadphoneRoutingTest` 8 项单测覆盖选择优先级，`setPreferredDevice` 调用顺序与生效链路在 AOSP 源码核实，真机戴耳机实测待做（见「已知问题」） | 单测通过 / 真机待实测 |
 
-测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，round-8 `221-r8-home-fresh.png` … `259-r8-release-about.png`，均未入库）。
+测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，round-8 `221-r8-home-fresh.png` … `259-r8-release-about.png`，round-9 `260-r9-home-fresh.png` … `273-r9-release-about.png`，均未入库）。
 
 ## 已知问题与系统权限限制说明
 
@@ -295,6 +303,7 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 - **通知权限**（Android 13+ 默认关闭）：未授权期间提醒不会出现。打开提醒开关时会请求授权；若已在系统里永久拒绝，会提示去系统设置开启。
 - **精确闹钟 / 闹钟和提醒**：Android 13+ 使用 `USE_EXACT_ALARM`（安装即自动授予、用户不可撤销），「闹钟和提醒」默认已开启，无需手动授权；关闭应用内「闹钟和提醒」开关后自动降级为 `setAndAllowWhileIdle`（系统可能延迟数分钟到 1 小时）并显示红字提示。Android 12/12L 使用 `SCHEDULE_EXACT_ALARM`（可被撤销），未允许时同样降级，打开开关会跳转系统授权页。
 - **提醒前台服务**：`ReminderAudioService` 以 `mediaPlayback` 类型前台服务运行，负责把提醒通知置为前台并循环播放闹钟音频，最长 180 秒后自动停止播放（`STOP_FOREGROUND_DETACH` 保留通知），`onDestroy` 兜底移除前台通知。Android 17（API 37）要求后台音频前台服务具备 while-in-use 能力，但应用拥有精确闹钟权限且播放 `USAGE_ALARM` 音频流时豁免；打卡、延迟或关闭提醒后服务立即停止。
+- **戴耳机时收进耳机（1.3.0）的验证边界**：提醒音频必须走 `USAGE_ALARM`（Android 17 后台音频豁免的前提），而闹钟流在系统默认策略下即使插着耳机也会从扬声器外放，所以 1.3.0 在 `MediaPlayer.setPreferredDevice(...)` 上显式指定当前连接的耳机类输出设备。设备选择逻辑由 `HeadphoneRoutingTest` 8 项单测覆盖；`setPreferredDevice` 在 `setDataSource` 之后、`prepare()` 之前调用（MediaPlayerService 在 `AudioOutput.updateTrack()` 创建音轨时应用该设备）。本地 MuMu 模拟器只暴露扬声器输出（`dumpsys audio` 仅有 `speaker(2)`，也没有耳机模拟命令），所以「无耳机 → 默认外放」路径与日志 `no headphone output; default routing` 在模拟器上验证，**真机戴耳机（有线 / USB / 蓝牙）时音频是否收进耳机、ColorOS 是否有自己的闹钟路由策略需在 OPPO Reno14 真机上实测**；若真机上仍外放，可用 `adb logcat -s ReminderAudio` 查看 `prefer output type=… id=… accepted=…` 判断是设备未被选中还是被系统策略覆盖。
 - **手动改时间 / 时区**：`BOOT_COMPLETED`、`MY_PACKAGE_REPLACED`、`TIME_SET`、`TIMEZONE_CHANGED` 属于 Android 8+ 仍可送达清单接收器的豁免广播，真机会触发 `BootReceiver` 重排。MuMu 模拟器以自身策略拦截了这类清单广播（`dumpsys activity broadcasts` 中可见 `skipped by policy ... blocked by mumu`），所以模拟器上是用 debug 包导出的 `BootReceiver` 显式广播验证重排逻辑；前台界面刷新由 `MainActivity` 的动态接收器完成，不受此限制。
 - **强行停止**：Android 会在用户「强行停止」应用后清空它的全部闹钟并禁止接收广播，直到用户再次打开应用；打开后自动恢复全部提醒。
 - **重启**：`BOOT_COMPLETED` 在开机后首次解锁时送达并重排提醒；若开机后未解锁就到了提醒时间，该次提醒要等解锁后才会弹出。

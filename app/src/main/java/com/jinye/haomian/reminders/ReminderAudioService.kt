@@ -5,12 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import java.io.File
@@ -20,7 +23,8 @@ import java.io.File
  * service whose notification is the reminder itself, so the island/notification and the audio
  * appear together without any user interaction. Playback loops through the alarm stream and
  * stops on its own after [PLAY_DURATION_MS], leaving the notification in place, or immediately
- * when the user acts on the reminder.
+ * when the user acts on the reminder. When headphones are connected the player explicitly
+ * prefers that output so the reminder is heard in the headphones instead of the speaker.
  */
 class ReminderAudioService : Service() {
 
@@ -121,6 +125,15 @@ class ReminderAudioService : Service() {
                 )
                 setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
                 setDataSource(file.absolutePath)
+                // Explicit routing must be set once the data source exists and before prepare()
+                // creates the underlying audio track; alarm audio otherwise stays on the speaker.
+                val headphone = preferredHeadphone()
+                if (headphone != null) {
+                    val accepted = runCatching { setPreferredDevice(headphone) }.getOrDefault(false)
+                    Log.i(TAG, "prefer output type=${headphone.type} id=${headphone.id} accepted=$accepted")
+                } else {
+                    Log.i(TAG, "no headphone output; default routing")
+                }
                 isLooping = true
                 prepare()
                 start()
@@ -128,6 +141,14 @@ class ReminderAudioService : Service() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun preferredHeadphone(): AudioDeviceInfo? {
+        val audioManager = getSystemService(AudioManager::class.java) ?: return null
+        val outputs = runCatching {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        }.getOrNull() ?: return null
+        return HeadphoneRouting.pickDevice(outputs)
     }
 
     private fun releasePlayer() {
@@ -166,6 +187,7 @@ class ReminderAudioService : Service() {
     }
 
     companion object {
+        private const val TAG = "ReminderAudio"
         private const val EXTRA_TYPE = "reminder_type"
         private const val EXTRA_TEXT = "reminder_text"
         private const val EXTRA_AUDIO_PATH = "reminder_audio_path"

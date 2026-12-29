@@ -8,7 +8,7 @@
 - 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化，并兼容其他品牌 Android 16+ 系统灵动岛（ColorOS 流体云、小米超级岛、荣耀灵动胶囊、vivo 原子岛、三星 Now Bar 与原生 Live Updates）；统一使用系统通知 / 系统灵动岛，不再包含自定义灵动岛；提醒音频走闹钟流并显式路由，连接耳机（有线 / USB / 蓝牙）时收进耳机播放
 - 技术栈：Kotlin、Jetpack Compose、Material 3、MVVM、Room、DataStore、Coroutines + Flow、Navigation Compose、AlarmManager
 - 液态玻璃：基于开源库 [Kyant0/AndroidLiquidGlass（Backdrop）](https://github.com/Kyant0/AndroidLiquidGlass) 2.0.0：背景渐变作为 backdrop 图层，卡片、按钮、底部导航通过 `drawBackdrop` 实时模糊 + 折射 + 高光；Android 12 以下自动降级为半透明实色表面。
-- iOS 版：同一仓库的 [ios/](ios/README.md) 目录提供 SwiftUI 版（iOS 17+，版本 1.0.0），功能与 Android 版对齐（打卡、04:00 睡眠日、连续天数、历史月历、本周统计、自定义文字 / 音频提醒、通知动作按钮、ActivityKit 系统灵动岛 / 实时活动）；未在 Windows 上编译验证，需在 Mac 上用 Xcode 15+ 打开 `ios/Goodnight.xcodeproj` 构建，详见 [ios/README.md](ios/README.md)。
+- iOS 版：同一仓库的 [ios/](ios/README.md) 目录提供 SwiftUI 版（iOS 17+，版本 1.0.0），功能与 Android 版对齐（打卡、04:00 睡眠日、连续天数、历史月历、本周统计、自定义文字 / 音频提醒、通知动作按钮、ActivityKit 系统灵动岛 / 实时活动）；已由 GitHub Actions 的 macOS 构建器（Xcode）编译并通过 19 个单元测试、归档未签名 IPA（`.github/workflows/ios.yml`，artifact `Goodnight-unsigned-ipa`）；真机尚未运行验证，构建与免费 Apple ID 自签安装步骤详见 [ios/README.md](ios/README.md)。
 
 ## 目录结构
 

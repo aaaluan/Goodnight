@@ -64,7 +64,8 @@ jobs:
           cp -R build/Goodnight.xcarchive/Products/Applications/Goodnight.app build/Payload/
           cd build && zip -qry Goodnight-unsigned.ipa Payload
           ls -lh Goodnight-unsigned.ipa
-          unzip -l Goodnight-unsigned.ipa | head -20
+          unzip -l Goodnight-unsigned.ipa > ipa-list.txt
+          head -20 ipa-list.txt
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4

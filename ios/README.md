@@ -8,7 +8,7 @@
 - Bundle ID：主应用 `com.jinye.haomian`，Widget 扩展 `com.jinye.haomian.GoodnightWidget`（可在 Xcode 中改成自己的前缀）
 - URL Scheme：`goodnight://`（灵动岛 / 实时活动点击后回到首页）
 
-> 本目录的代码是在 Windows 上编写的，编写环境没有 macOS / Xcode / Swift 工具链，**尚未在 Xcode 中编译或运行过**。请在一台安装了 Xcode 15 或更新版本的 Mac 上打开工程、选择签名 Team 后构建；首次构建如有编译错误或警告，请以 Xcode 的提示为准修正。
+> 本目录的代码在 Windows 上编写，已通过仓库自带的 GitHub Actions 工作流（`.github/workflows/ios.yml`，macOS 构建器 + Xcode）完成编译、跑通全部单元测试，并归档出未签名 IPA；**尚未在真机或模拟器上人工运行界面与通知功能**，真机行为待有 iPhone 后验证。
 
 ## 在 Mac 上构建
 
@@ -18,6 +18,36 @@
 4. 运行单元测试：`⌘U`，或命令行 `xcodebuild test -project Goodnight.xcodeproj -scheme Goodnight -destination 'platform=iOS Simulator,name=iPhone 15'`。
 
 说明：不需要 App Groups / 额外 Entitlements。实时活动的状态数据（标题、文案、时间、是否预览）全部放在 `ReminderActivityAttributes.ContentState` 里，由主应用与 Widget 扩展共享同一份源文件 `Goodnight/Shared/ReminderActivityAttributes.swift`。
+
+## 云端构建与未签名 IPA（GitHub Actions）
+
+仓库提供 `.github/workflows/ios.yml`：推送到 `ios/**` 或在 Actions 页面手动运行（workflow_dispatch）时，在 GitHub 免费的 macOS 构建器上依次执行：
+
+1. 运行单元测试：`xcodebuild test -project ios/Goodnight.xcodeproj -scheme Goodnight -destination "id=<可用 iPhone 模拟器 UDID>" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO`
+2. 归档 Release（不签名）：`xcodebuild archive -configuration Release -destination 'generic/platform=iOS' -archivePath build/Goodnight.xcarchive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM=""`
+3. 把 `Goodnight.app` 放进 `Payload/` 压缩成 `build/Goodnight-unsigned.ipa`
+4. 以 artifact `Goodnight-unsigned-ipa` 上传，在 Actions 运行页面底部下载
+
+未签名 IPA 不能直接装进 iPhone，需要每个人用**自己的 Apple ID** 在电脑上签名后安装，见下节。
+
+## 给朋友安装：用免费 Apple ID 自签（Windows + Sideloadly）
+
+免费的 Apple ID 无法由别人代签后「直接安装」：临时签名只认签它的那台设备、7 天过期，所以每个使用的人要在自己的电脑上用**自己的 Apple ID** 签一次（不需要共享任何账号密码）：
+
+1. 安装 [Apple 官网版 iTunes](https://www.apple.com/itunes/download/win64)（**不要** Microsoft Store 版，已装商店版需先卸载；Sideloadly 依赖它的驱动）和 [Sideloadly](https://sideloadly.io/)（Windows 64 位）。
+2. 数据线连接 iPhone，手机弹「要信任此电脑吗？」点**信任**并输入锁屏密码；Sideloadly 的 iDevice 栏出现设备名。
+3. 把 `Goodnight-unsigned.ipa` 拖进 Sideloadly 的 IPA 框，Apple ID 填自己的邮箱，点 **Start**。
+4. 按提示输入 Apple ID 密码（只发给 Apple 服务器）和双重认证验证码；完成后手机桌面出现「今夜好眠」。
+5. 首次打开会提示未受信任：iPhone **设置 → 通用 → VPN 与设备管理** → 点自己的 Apple ID → **信任**，再打开应用。
+6. 首次打开时允许通知；在专注模式 / 勿扰里允许「时间敏感」通知，提醒才能按时弹出。
+
+注意事项：
+
+- 免费账号限制：签名 7 天有效，到期后应用打不开，用同一 Apple ID + 同一 IPA 重新连电脑签一次即可（覆盖安装，数据不丢，**不要卸载应用**）；最多同时装 3 个自签 App；Widget 扩展也会占用一个 App ID 名额（免费账号每周可建 10 个）。
+- 不要把 Apple ID 密码发给别人代签（包括发 IPA 的人）。
+- 2026 年 10–11 月起 Apple 登录接口曾大面积拒绝第三方签名工具（Sideloadly / SideStore / AltStore 报 503、登录失败等）。遇到时稍后重试或换网络，也可改用同类工具（如 iloader、爱思助手「IPA 签名」；嫌每周重签麻烦可用 SideStore / AltStore 自动续签）。
+- 想要「发个链接点一下就能装、90 天内不用管」，只有 Apple Developer Program（$99/年）的 TestFlight 或 Ad Hoc 分发。
+- 应用被锁屏 / 后台 / 杀掉时到点只有系统本地通知 + 提示音，灵动岛 / 实时活动不会自动弹出（iOS 系统限制，见下文「iOS 平台差异与边界」）。
 
 ## 目录结构
 
@@ -91,13 +121,13 @@ ios/
 
 ## 测试
 
-`GoodnightTests` 包含三组纯逻辑单测（不依赖 UI 与系统权限）：
+`GoodnightTests` 包含三组纯逻辑单测（共 19 个用例，不依赖 UI 与系统权限），已由 GitHub Actions 的 `xcodebuild test` 在 iPhone 模拟器上全部跑通：
 
-- `SleepDayTests`：04:00 边界归属、key 与日期往返、跨月 / 跨年平移、睡眠日 + 分钟换算到真实时间、HH:mm 格式化。
-- `StreakCalculatorTests`：连续天数、今天未打卡不打断、断签归零、只记放下手机不计入、跨月连续。
-- `StatsCalculatorTests`：周一为一周起点、跨午夜归一化、格式、跳过未来日期与不完整天数、平均与间隔计算。
+- `SleepDayTests`（7）：04:00 边界归属、key 与日期往返、跨月 / 跨年平移、睡眠日 + 分钟换算到真实时间、HH:mm 格式化。
+- `StreakCalculatorTests`（6）：连续天数、今天未打卡不打断、断签归零、只记放下手机不计入、跨月连续。
+- `StatsCalculatorTests`（6）：周一为一周起点、跨午夜归一化、格式、跳过未来日期与不完整天数、平均与间隔计算。
 
 ## 已知验证边界
 
-- 本仓库编写环境为 Windows，无 Xcode / Swift 编译器，**以上代码没有经过编译、单元测试或真机运行**；逻辑与 Android 版已有的 42 个单测保持一致，但 Swift 实现仍可能在首次编译时暴露拼写、API 可用性或类型推断问题，需要 Mac 上修正后再判断功能是否正常。
-- 真机功能（通知到点弹出、自定义提示音、动作按钮、灵动岛 / 实时活动展示、深浅色外观）均待有 Mac / iPhone 后验证。
+- 已通过 GitHub Actions 的 macOS 构建器（Xcode）编译主应用、Widget 扩展与测试三个 target，19 个单元测试全部通过，并成功归档未签名 IPA；Windows 本机没有 Xcode，编译与测试结论来自 CI 日志。
+- **尚未在 iPhone 真机或模拟器上人工运行**：界面布局与交互、通知到点弹出、自定义提示音、动作按钮、灵动岛 / 实时活动展示、深浅色外观等实际表现均未人工验证；首次在真机上运行若发现问题，请以 Xcode 与设备日志为准修正。

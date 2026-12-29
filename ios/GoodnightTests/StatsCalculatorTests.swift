@@ -32,7 +32,7 @@ final class StatsCalculatorTests: XCTestCase {
     func testNormalizeClockMinutes() {
         XCTAssertEqual(StatsCalculator.normalizeClockMinutes(30), 1470)
         XCTAssertEqual(StatsCalculator.normalizeClockMinutes(0), 1440)
-        XCTAssertEqual(StatsCalculator.normalizeClockMinutes(719), 1439)
+        XCTAssertEqual(StatsCalculator.normalizeClockMinutes(719), 2159)
         XCTAssertEqual(StatsCalculator.normalizeClockMinutes(720), 720)
         XCTAssertEqual(StatsCalculator.normalizeClockMinutes(1350), 1350)
     }
@@ -82,7 +82,8 @@ final class StatsCalculatorTests: XCTestCase {
         XCTAssertEqual(stats.days.count, 7)
         XCTAssertEqual(stats.successDays, 2)
         XCTAssertEqual(stats.avgBedMinutes, 1425)
-        XCTAssertEqual(stats.avgPhoneMinutes, 1455)
+        // 手机均值含周三只记手机的日子：(1410 + 1500 + 1370) / 3 = 1426.67 → 1427
+        XCTAssertEqual(stats.avgPhoneMinutes, 1427)
         XCTAssertEqual(stats.avgIntervalMinutes, 30)
 
         let wednesday = stats.days[2]

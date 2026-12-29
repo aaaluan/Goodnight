@@ -11,10 +11,12 @@ import com.jinye.haomian.GoodnightApp
 import com.jinye.haomian.data.CheckInResult
 import com.jinye.haomian.data.SleepRepository
 import com.jinye.haomian.data.db.SleepRecordEntity
+import com.jinye.haomian.data.prefs.PoemRepository
 import com.jinye.haomian.data.prefs.ReminderContent
 import com.jinye.haomian.data.prefs.ThemeMode
 import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.data.prefs.UserSettingsRepository
+import com.jinye.haomian.domain.Poem
 import com.jinye.haomian.domain.SleepDay
 import com.jinye.haomian.domain.StatsCalculator
 import com.jinye.haomian.domain.StreakCalculator
@@ -51,7 +53,15 @@ class AppViewModel(
     private val settingsRepository: UserSettingsRepository,
     private val reminderScheduler: ReminderScheduler,
     private val mediaStore: ReminderMediaStore,
+    private val poemRepository: PoemRepository,
 ) : ViewModel() {
+
+    private val _launchPoem = MutableStateFlow<Poem?>(null)
+    val launchPoem: StateFlow<Poem?> = _launchPoem.asStateFlow()
+
+    init {
+        viewModelScope.launch { _launchPoem.value = poemRepository.dailyPoem() }
+    }
 
     private val minuteTicker: Flow<Long> = flow {
         while (true) {
@@ -323,6 +333,7 @@ class AppViewModel(
                     settingsRepository = app.container.settingsRepository,
                     reminderScheduler = app.container.reminderScheduler,
                     mediaStore = app.container.reminderMediaStore,
+                    poemRepository = app.container.poemRepository,
                 )
             }
         }

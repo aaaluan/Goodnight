@@ -3,6 +3,7 @@ package com.jinye.haomian.data
 import android.content.Context
 import androidx.room.Room
 import com.jinye.haomian.data.db.AppDatabase
+import com.jinye.haomian.data.prefs.PoemRepository
 import com.jinye.haomian.data.prefs.UserSettingsRepository
 import com.jinye.haomian.reminders.ReminderMediaStore
 import com.jinye.haomian.reminders.ReminderScheduler
@@ -19,6 +20,8 @@ class AppContainer(context: Context) {
     val sleepRepository: SleepRepository = SleepRepository(database.sleepRecordDao())
 
     val settingsRepository: UserSettingsRepository = UserSettingsRepository(appContext)
+
+    val poemRepository: PoemRepository = PoemRepository(appContext)
 
     val reminderMediaStore: ReminderMediaStore = ReminderMediaStore(appContext)
 

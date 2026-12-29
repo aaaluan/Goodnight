@@ -9,13 +9,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jinye.haomian.reminders.ReminderScheduler
 import com.jinye.haomian.reminders.ReminderType
 import com.jinye.haomian.ui.AppRoot
 import com.jinye.haomian.ui.AppViewModel
+import com.jinye.haomian.ui.splash.PoemSplashScreen
 import com.jinye.haomian.ui.theme.GoodnightTheme
 
 class MainActivity : ComponentActivity() {
@@ -29,12 +36,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Launches from a reminder notification go straight to the screen; the poem splash is
+        // only for regular cold starts.
+        val skipSplash = intent?.getBooleanExtra(EXTRA_OPEN_HOME, false) == true ||
+            intent?.getBooleanExtra(EXTRA_REMINDER_TAP, false) == true
         handleIntent(intent)
         enableEdgeToEdge()
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
+            val launchPoem by vm.launchPoem.collectAsStateWithLifecycle()
             GoodnightTheme(themeMode = settings.themeMode) {
-                AppRoot(vm)
+                var showSplash by rememberSaveable { mutableStateOf(!skipSplash) }
+                Box(Modifier.fillMaxSize()) {
+                    AppRoot(vm)
+                    if (showSplash) {
+                        PoemSplashScreen(
+                            poem = launchPoem,
+                            onFinished = { showSplash = false },
+                        )
+                    }
+                }
             }
         }
     }

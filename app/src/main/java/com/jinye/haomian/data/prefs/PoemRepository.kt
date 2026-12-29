@@ -43,7 +43,12 @@ class PoemRepository(private val context: Context) {
         } else {
             null
         }
-        val draw = PoemDeck.draw(state, date, PoemLibrary.ids) ?: return PoemLibrary.fallbackFor(today)
+        val draw = PoemDeck.draw(
+            state,
+            date,
+            PoemLibrary.ids,
+            preferred = PoemLibrary.preferredPoemIds(today),
+        ) ?: return PoemLibrary.fallbackFor(today)
         if (draw.state != state) {
             context.poemDataStore.edit { p ->
                 p[KEY_DATE] = draw.state.date.orEmpty()

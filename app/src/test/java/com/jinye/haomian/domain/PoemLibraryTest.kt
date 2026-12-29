@@ -12,7 +12,7 @@ class PoemLibraryTest {
 
     @Test
     fun libraryIsLargeEnoughForLongNonRepeatingCycle() {
-        assertTrue("expected at least 60 poems, got ${PoemLibrary.all.size}", PoemLibrary.all.size >= 60)
+        assertTrue("expected at least 100 poems, got ${PoemLibrary.all.size}", PoemLibrary.all.size >= 100)
     }
 
     @Test
@@ -57,5 +57,47 @@ class PoemLibraryTest {
         assertEquals(PoemLibrary.fallbackFor(start), PoemLibrary.fallbackFor(start))
         val seen = (0 until PoemLibrary.all.size).map { PoemLibrary.fallbackFor(start.plusDays(it.toLong())).id }
         assertEquals(PoemLibrary.ids.toSet(), seen.toSet())
+    }
+
+    @Test
+    fun everyFestivalAndSolarTermHasRelatedPoems() {
+        val keys = ChineseCalendar.festivalKeys + ChineseCalendar.solarTermNames
+        keys.forEach { key ->
+            val related = PoemLibrary.poemsForOccasion(key)
+            assertTrue("no poems mapped to $key", related.isNotEmpty())
+            assertEquals("duplicate poem ids for $key", related.size, related.toSet().size)
+            related.forEach { id ->
+                assertNotNull("$key maps to unknown poem id $id", PoemLibrary.byId(id))
+            }
+        }
+        assertTrue(PoemLibrary.poemsForOccasion("不存在的节日").isEmpty())
+    }
+
+    @Test
+    fun everyAddedOccasionPoemIsTaggedToAnOccasion() {
+        val tagged = (ChineseCalendar.festivalKeys + ChineseCalendar.solarTermNames)
+            .flatMap { PoemLibrary.poemsForOccasion(it) }
+            .toSet()
+        val untagged = PoemLibrary.all.filter { it.id > 70 && it.id !in tagged }.map { it.title }
+        assertTrue("untagged occasion poems: $untagged", untagged.isEmpty())
+    }
+
+    @Test
+    fun preferredPoemIdsFollowTheCalendarOccasions() {
+        assertEquals(setOf(71, 73, 77), PoemLibrary.preferredPoemIds(LocalDate.of(2026, 2, 17)))
+        assertEquals(setOf(72), PoemLibrary.preferredPoemIds(LocalDate.of(2026, 2, 16)))
+
+        val combined = PoemLibrary.preferredPoemIds(LocalDate.of(2026, 3, 20))
+        assertEquals(
+            PoemLibrary.poemsForOccasion("龙抬头").toSet() + PoemLibrary.poemsForOccasion("春分").toSet(),
+            combined,
+        )
+        assertTrue(111 in combined)
+
+        val snowy = PoemLibrary.preferredPoemIds(LocalDate.of(2026, 12, 7))
+        assertEquals(PoemLibrary.poemsForOccasion("大雪").toSet(), snowy)
+        assertTrue(snowy.containsAll(setOf(14, 19, 20, 106, 107)))
+
+        assertTrue(PoemLibrary.preferredPoemIds(LocalDate.of(2026, 12, 29)).isEmpty())
     }
 }

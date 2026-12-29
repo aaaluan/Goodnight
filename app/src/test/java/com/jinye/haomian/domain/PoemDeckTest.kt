@@ -145,4 +145,65 @@ class PoemDeckTest {
     fun emptyLibraryDrawsNothing() {
         assertNull(PoemDeck.draw(null, day(0), emptyList(), Random(1)))
     }
+
+    @Test
+    fun preferredPoemIsDealtWhenStillInThePile() {
+        val preferredId = ids.last()
+        val draw = PoemDeck.draw(null, day(0), ids, Random(1), preferred = setOf(preferredId))!!
+        assertEquals(preferredId, draw.poemId)
+        assertFalse(preferredId in draw.state.remaining)
+        assertEquals(ids.toSet() - preferredId, draw.state.remaining.toSet())
+    }
+
+    @Test
+    fun preferredChoiceComesFromPileWithoutReorderingTheRest() {
+        val state = PoemDeckState(date = day(0), currentId = 1, remaining = listOf(2, 3, 4, 5, 6))
+        val draw = PoemDeck.draw(state, day(1), listOf(1, 2, 3, 4, 5, 6), Random(1), preferred = setOf(4, 6))!!
+        assertTrue(draw.poemId == 4 || draw.poemId == 6)
+        assertEquals(listOf(2, 3, 4, 5, 6).filter { it != draw.poemId }, draw.state.remaining)
+    }
+
+    @Test
+    fun preferredPoemAlreadyDealtFallsBackToNormalPick() {
+        val state = PoemDeckState(date = day(0), currentId = 5, remaining = listOf(6, 7, 8))
+        val draw = PoemDeck.draw(state, day(1), listOf(1, 2, 3, 4, 5, 6, 7, 8), Random(1), preferred = setOf(5))!!
+        assertEquals(6, draw.poemId)
+        assertEquals(listOf(7, 8), draw.state.remaining)
+    }
+
+    @Test
+    fun preferredPoemNeverRepeatsYesterdaysPoem() {
+        val state = PoemDeckState(date = day(0), currentId = 5, remaining = listOf(5, 6, 7))
+        val draw = PoemDeck.draw(state, day(1), listOf(1, 2, 3, 4, 5, 6, 7), Random(1), preferred = setOf(5))!!
+        assertEquals(6, draw.poemId)
+        assertNotEquals(5, draw.poemId)
+    }
+
+    @Test
+    fun sameDayDrawStaysFixedEvenIfPreferenceChanges() {
+        val first = PoemDeck.draw(null, day(0), ids, Random(1), preferred = setOf(ids[2]))!!
+        assertEquals(ids[2], first.poemId)
+        val again = PoemDeck.draw(first.state, day(0), ids, Random(99), preferred = setOf(ids[3]))!!
+        assertEquals(first.poemId, again.poemId)
+        assertEquals(first.state, again.state)
+    }
+
+    @Test
+    fun fullCycleWithFrequentPreferencesStillDealsEveryPoemOnce() {
+        var state: PoemDeckState? = null
+        val seen = mutableListOf<Int>()
+        for (i in 0 until ids.size) {
+            val preferred = setOf(ids[(i * 7) % ids.size], ids[(i * 7 + 1) % ids.size])
+            val available = state?.remaining?.filter { it in preferred }.orEmpty()
+            val draw = PoemDeck.draw(state, day(i.toLong()), ids, Random(i + 1), preferred = preferred)!!
+            if (state == null || available.isNotEmpty()) {
+                assertTrue("day $i: expected one of $preferred but got ${draw.poemId}", draw.poemId in preferred)
+            }
+            seen += draw.poemId
+            state = draw.state
+        }
+        assertEquals(ids.size, seen.size)
+        assertEquals(ids.toSet(), seen.toSet())
+        for (i in 1 until seen.size) assertNotEquals(seen[i - 1], seen[i])
+    }
 }

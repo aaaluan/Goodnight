@@ -16,7 +16,8 @@ data class PoemDraw(
 /**
  * Shuffle-bag scheduler: the whole library is shuffled into a draw pile and dealt one poem per
  * day; the pile is reshuffled only after every poem has appeared once, and never starts with
- * the previous day's poem.
+ * the previous day's poem. When [preferred] ids are still in the pile, one of them is dealt
+ * first (festival / solar-term days), without breaking the no-repeat and full-cycle rules.
  */
 object PoemDeck {
     fun draw(
@@ -24,6 +25,7 @@ object PoemDeck {
         today: String,
         allIds: List<Int>,
         random: Random = Random.Default,
+        preferred: Set<Int> = emptySet(),
     ): PoemDraw? {
         if (allIds.isEmpty()) return null
         val valid = allIds.toSet()
@@ -38,8 +40,13 @@ object PoemDeck {
         if (remaining.isEmpty()) {
             remaining = reshuffle(allIds, previous, random)
         }
-        val picked = remaining.first()
-        return PoemDraw(PoemDeckState(today, picked, remaining.drop(1)), picked)
+        val candidates = remaining.filter { it in preferred && it != previous }
+        val picked = if (candidates.isNotEmpty()) {
+            candidates[random.nextInt(candidates.size)]
+        } else {
+            remaining.first()
+        }
+        return PoemDraw(PoemDeckState(today, picked, remaining.filter { it != picked }), picked)
     }
 
     private fun reshuffle(allIds: List<Int>, previous: Int?, random: Random): List<Int> {

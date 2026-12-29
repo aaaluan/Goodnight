@@ -19,6 +19,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -62,10 +65,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jinye.haomian.data.db.SleepRecordEntity
+import com.jinye.haomian.domain.ChineseCalendar
 import com.jinye.haomian.domain.DateLabels
+import com.jinye.haomian.domain.Occasion
+import com.jinye.haomian.domain.OccasionKind
 import com.jinye.haomian.domain.SleepDay
 import com.jinye.haomian.reminders.ReminderType
 import com.jinye.haomian.ui.AppViewModel
@@ -76,6 +83,8 @@ import com.kyant.backdrop.Backdrop
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+
+private val EarliestBrowsableMonth: YearMonth = YearMonth.of(2000, 1)
 
 @Composable
 fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
@@ -91,14 +100,13 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
             }
         }
     }
-    val earliest = remember(today, records, settings.firstUseDay) {
-        val firstUse = settings.firstUseDay?.let { runCatching { SleepDay.parse(it) }.getOrNull() }
-        listOfNotNull(firstUse, byDay.keys.minOrNull(), today).min()
+    val recordMonths = remember(byDay) {
+        byDay.keys.groupingBy { YearMonth.from(it) }.eachCount()
     }
     val currentMonth = remember(today) { YearMonth.from(today) }
-    val earliestMonth = remember(earliest) { YearMonth.from(earliest) }
     var selectedMonth by remember { mutableStateOf(currentMonth) }
-    val month = selectedMonth.coerceIn(earliestMonth, currentMonth)
+    val month = selectedMonth.coerceIn(EarliestBrowsableMonth, currentMonth)
+    var showMonthPicker by remember { mutableStateOf(false) }
     var editingDay by remember { mutableStateOf<LocalDate?>(null) }
 
     Column(
@@ -111,7 +119,7 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
         Text("历史记录", style = MaterialTheme.typography.headlineMedium, color = palette.textPrimary)
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "轻点日期，查看当天的上床与放下手机时间",
+            text = "轻点日期查看或补录，轻点年月可跨年查询",
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
         )
@@ -121,10 +129,11 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
             backdrop = backdrop,
             month = month,
             currentMonth = currentMonth,
-            earliestMonth = earliestMonth,
+            earliestMonth = EarliestBrowsableMonth,
             today = today,
             byDay = byDay,
             onMonthChange = { selectedMonth = it },
+            onTitleClick = { showMonthPicker = true },
             onDayClick = { editingDay = it },
         )
 
@@ -167,6 +176,20 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
             },
         )
     }
+
+    if (showMonthPicker) {
+        MonthPickerDialog(
+            initialMonth = month,
+            currentMonth = currentMonth,
+            earliestMonth = EarliestBrowsableMonth,
+            recordMonths = recordMonths,
+            onDismiss = { showMonthPicker = false },
+            onSelect = {
+                selectedMonth = it
+                showMonthPicker = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -178,6 +201,7 @@ private fun CalendarCard(
     today: LocalDate,
     byDay: Map<LocalDate, SleepRecordEntity>,
     onMonthChange: (YearMonth) -> Unit,
+    onTitleClick: () -> Unit,
     onDayClick: (LocalDate) -> Unit,
 ) {
     val palette = LocalGoodnightPalette.current
@@ -200,6 +224,14 @@ private fun CalendarCard(
         successCount == 0 -> "部分记录 $partialCount 天"
         else -> "打卡成功 $successCount 天 · 部分 $partialCount 天"
     }
+    val monthOccasions = remember(month) { ChineseCalendar.occasionsInMonth(month) }
+    val occasionByDay = remember(monthOccasions) {
+        buildMap {
+            monthOccasions.forEach { (date, occasion) ->
+                if (!containsKey(date)) put(date, occasion)
+            }
+        }
+    }
 
     GlassCard(
         backdrop = backdrop,
@@ -219,11 +251,28 @@ private fun CalendarCard(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    text = "${month.year}年${month.monthValue}月",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.textPrimary,
-                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .clickable(onClick = onTitleClick)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "选择年月，当前 ${month.year}年${month.monthValue}月"
+                        }
+                        .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${month.year}年${month.monthValue}月",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.textPrimary,
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowDropDown,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = summary,
@@ -268,11 +317,16 @@ private fun CalendarCard(
                 month = targetMonth,
                 today = today,
                 byDay = byDay,
+                occasionByDay = occasionByDay,
                 onDayClick = onDayClick,
             )
         }
         Spacer(Modifier.height(12.dp))
         CalendarLegend()
+        if (monthOccasions.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            OccasionChips(monthOccasions)
+        }
         if (month != currentMonth) {
             Spacer(Modifier.height(10.dp))
             Box(
@@ -324,6 +378,7 @@ private fun CalendarGrid(
     month: YearMonth,
     today: LocalDate,
     byDay: Map<LocalDate, SleepRecordEntity>,
+    occasionByDay: Map<LocalDate, Occasion>,
     onDayClick: (LocalDate) -> Unit,
 ) {
     val leading = month.atDay(1).dayOfWeek.value - 1
@@ -335,7 +390,7 @@ private fun CalendarGrid(
                     val dayNumber = row * 7 + column - leading + 1
                     val date = if (dayNumber in 1..daysInMonth) month.atDay(dayNumber) else null
                     Box(
-                        modifier = Modifier.weight(1f).height(44.dp),
+                        modifier = Modifier.weight(1f).height(48.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (date != null) {
@@ -343,6 +398,7 @@ private fun CalendarGrid(
                                 date = date,
                                 today = today,
                                 record = byDay[date],
+                                occasion = occasionByDay[date],
                                 onClick = { onDayClick(date) },
                             )
                         }
@@ -358,6 +414,7 @@ private fun DayCell(
     date: LocalDate,
     today: LocalDate,
     record: SleepRecordEntity?,
+    occasion: Occasion?,
     onClick: () -> Unit,
 ) {
     val palette = LocalGoodnightPalette.current
@@ -394,16 +451,31 @@ private fun DayCell(
         isFuture -> "未到"
         else -> "未打卡"
     }
-    Box(
+    val occasionAccent = when (occasion?.kind) {
+        OccasionKind.FESTIVAL -> palette.error
+        OccasionKind.SOLAR_TERM -> palette.success
+        null -> Color.Transparent
+    }
+    val occasionLabelColor = when {
+        occasion == null -> Color.Transparent
+        isFuture -> occasionAccent.copy(alpha = 0.4f)
+        else -> occasionAccent
+    }
+    val cellDescription = buildString {
+        append(DateLabels.monthDay(date))
+        if (occasion != null) append("，${occasion.name}")
+        append("，$statusLabel")
+    }
+    Column(
         modifier = Modifier
-            .size(44.dp)
+            .width(44.dp)
+            .height(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .then(if (isToday) Modifier.border(1.5.dp, palette.primary, CircleShape) else Modifier)
-            .clip(CircleShape)
-            .semantics { contentDescription = "${DateLabels.monthDay(date)}，$statusLabel" }
+            .clip(RoundedCornerShape(12.dp))
+            .semantics { contentDescription = cellDescription }
             .then(
                 if (isFuture) {
                     Modifier
@@ -415,11 +487,13 @@ private fun DayCell(
                     )
                 }
             ),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
+                .then(if (isToday) Modifier.border(1.5.dp, palette.primary, CircleShape) else Modifier)
                 .clip(CircleShape)
                 .background(circleColor)
                 .then(
@@ -438,6 +512,15 @@ private fun DayCell(
                 fontWeight = if (success || partial || isToday) FontWeight.SemiBold else FontWeight.Normal,
             )
         }
+        Text(
+            text = occasion?.shortName.orEmpty(),
+            fontSize = 9.sp,
+            lineHeight = 11.sp,
+            maxLines = 1,
+            softWrap = false,
+            color = occasionLabelColor,
+            fontWeight = if (occasion?.kind == OccasionKind.FESTIVAL) FontWeight.SemiBold else FontWeight.Medium,
+        )
     }
 }
 
@@ -481,6 +564,198 @@ private fun LegendDot(
             style = MaterialTheme.typography.labelSmall,
             color = palette.textSecondary,
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OccasionChips(occasions: List<Pair<LocalDate, Occasion>>) {
+    val palette = LocalGoodnightPalette.current
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        occasions.forEach { (date, occasion) ->
+            val isFestival = occasion.kind == OccasionKind.FESTIVAL
+            val accent = if (isFestival) palette.error else palette.success
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(accent.copy(alpha = 0.12f))
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${date.monthValue}月${date.dayOfMonth}日 ${occasion.name}"
+                    }
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = "${date.dayOfMonth}日 ${occasion.name}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    fontWeight = if (isFestival) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthPickerDialog(
+    initialMonth: YearMonth,
+    currentMonth: YearMonth,
+    earliestMonth: YearMonth,
+    recordMonths: Map<YearMonth, Int>,
+    onDismiss: () -> Unit,
+    onSelect: (YearMonth) -> Unit,
+) {
+    val palette = LocalGoodnightPalette.current
+    var year by remember { mutableStateOf(initialMonth.year) }
+    val shape = RoundedCornerShape(30.dp)
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = shape,
+            color = palette.surface,
+            contentColor = palette.textPrimary,
+            modifier = Modifier.fillMaxWidth().border(1.dp, palette.glassBorder, shape),
+        ) {
+            Column(Modifier.padding(24.dp)) {
+                Text(
+                    text = "选择年月",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "可跨年查询任意月份的记录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                )
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MonthNavButton(
+                        icon = Icons.Rounded.ChevronLeft,
+                        contentDescription = "上一年",
+                        enabled = year > earliestMonth.year,
+                        onClick = { year -= 1 },
+                    )
+                    Text(
+                        text = "${year}年",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MonthNavButton(
+                        icon = Icons.Rounded.ChevronRight,
+                        contentDescription = "下一年",
+                        enabled = year < currentMonth.year,
+                        onClick = { year += 1 },
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                for (row in 0 until 4) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (column in 0 until 3) {
+                            val monthNumber = row * 3 + column + 1
+                            val candidate = YearMonth.of(year, monthNumber)
+                            MonthTile(
+                                monthNumber = monthNumber,
+                                enabled = candidate <= currentMonth,
+                                selected = candidate == initialMonth,
+                                current = candidate == currentMonth,
+                                recordDays = recordMonths[candidate] ?: 0,
+                                onClick = { onSelect(candidate) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    if (row < 3) Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text("取消", color = palette.textSecondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthTile(
+    monthNumber: Int,
+    enabled: Boolean,
+    selected: Boolean,
+    current: Boolean,
+    recordDays: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalGoodnightPalette.current
+    val background = when {
+        selected -> palette.primary
+        current -> palette.primary.copy(alpha = 0.14f)
+        enabled -> palette.surfaceVariant.copy(alpha = 0.75f)
+        else -> palette.surfaceVariant.copy(alpha = 0.35f)
+    }
+    val foreground = when {
+        selected -> palette.onPrimary
+        current -> palette.primary
+        enabled -> palette.textPrimary
+        else -> palette.textSecondary.copy(alpha = 0.35f)
+    }
+    val subLabel = when {
+        !enabled -> null
+        current -> "本月"
+        recordDays > 0 -> "$recordDays 天记录"
+        else -> null
+    }
+    val subColor = when {
+        selected -> palette.onPrimary.copy(alpha = 0.85f)
+        current -> palette.primary.copy(alpha = 0.85f)
+        else -> palette.textSecondary
+    }
+    val description = buildString {
+        append("${monthNumber}月")
+        when {
+            current -> append("，本月")
+            recordDays > 0 -> append("，$recordDays 天记录")
+            !enabled -> append("，未到")
+        }
+    }
+    Column(
+        modifier = modifier
+            .height(58.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(background)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = "${monthNumber}月",
+            style = MaterialTheme.typography.titleSmall,
+            color = foreground,
+            fontWeight = if (selected || current) FontWeight.SemiBold else FontWeight.Medium,
+        )
+        if (subLabel != null) {
+            Text(
+                text = subLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = subColor,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -550,6 +825,20 @@ private fun RecordEditDialog(
     val success = bed != null
     val complete = success && phone != null
     val partial = !success && phone != null
+    val occasions = remember(day) { ChineseCalendar.occasionsOf(day) }
+    val subtitle = buildString {
+        if (occasions.isNotEmpty()) {
+            append(occasions.joinToString("、") { it.name })
+            append(" · ")
+        }
+        append(
+            when (day) {
+                today -> "今天的打卡记录"
+                today.minusDays(1) -> "昨天的打卡记录"
+                else -> "当天的打卡记录"
+            }
+        )
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -568,11 +857,7 @@ private fun RecordEditDialog(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = when (day) {
-                                today -> "今天的打卡记录"
-                                today.minusDays(1) -> "昨天的打卡记录"
-                                else -> "当天的打卡记录"
-                            },
+                            text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textSecondary,
                         )

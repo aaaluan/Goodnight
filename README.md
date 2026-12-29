@@ -4,11 +4,11 @@
 
 - 应用名：今夜好眠
 - 包名：`com.jinye.haomian`
-- 版本：1.5.0（versionCode 6）
+- 版本：1.6.0（versionCode 7）
 - 适配：Android 8.0（API 26）及以上，targetSdk 37，compileSdk 37（`compileSdkMinor = 2`，使用 Android 17.2 / API 37.2 平台编译），针对 OPPO Reno14 / ColorOS 17（Android 17）优化，并兼容其他品牌 Android 16+ 系统灵动岛（ColorOS 流体云、小米超级岛、荣耀灵动胶囊、vivo 原子岛、三星 Now Bar 与原生 Live Updates）；统一使用系统通知 / 系统灵动岛，不再包含自定义灵动岛；提醒音频走闹钟流并显式路由，连接耳机（有线 / USB / 蓝牙）时收进耳机播放
 - 技术栈：Kotlin、Jetpack Compose、Material 3、MVVM、Room、DataStore、Coroutines + Flow、Navigation Compose、AlarmManager
 - 液态玻璃：基于开源库 [Kyant0/AndroidLiquidGlass（Backdrop）](https://github.com/Kyant0/AndroidLiquidGlass) 2.0.0：背景渐变作为 backdrop 图层，卡片、按钮、底部导航通过 `drawBackdrop` 实时模糊 + 折射 + 高光；Android 12 以下自动降级为半透明实色表面。
-- 启动动画（1.5.0）：冷启动时以古风宣纸卷轴呈现当日诗词——竖排、从右往左逐字浮现，落款钤「好眠」朱印后渐渐消散进入首页；轻触任意处（或返回键）可跳过，从提醒通知 / 桌面快捷入口打开时不播放。内置 70 首公版古诗词（五绝 / 七绝 / 五律 / 词曲），洗牌袋抽取：每天一首、当天固定不变，一轮 70 天内不重复，新一轮首日也不会与前一天重复。
+- 启动动画与今日诗词（1.5.0 引入，1.6.0 调慢节奏并在首页展示）：冷启动时以古风宣纸卷轴呈现当日诗词——竖排、从右往左逐字浮现（逐字 120ms，整首约 2.6–4.6 秒），落款钤「好眠」朱印后渐渐消散进入首页；轻触任意处（或返回键）可跳过，从提醒通知 / 桌面快捷入口打开时不播放。进入首页后，首页底部「今日诗词」卡片以同样的竖排从右往左版式常驻展示今天这首诗词（附「好眠」小朱印与朝代·作者《题名》落款）。内置 70 首公版古诗词（五绝 / 七绝 / 五律 / 词曲），洗牌袋抽取：每天一首、当天固定不变，一轮 70 天内不重复，新一轮首日也不会与前一天重复。
 - iOS 版：同一仓库的 [ios/](ios/README.md) 目录提供 SwiftUI 版（iOS 17+，版本 1.0.0），功能与 Android 版对齐（打卡、04:00 睡眠日、连续天数、历史月历、本周统计、自定义文字 / 音频提醒、通知动作按钮、ActivityKit 系统灵动岛 / 实时活动）；已由 GitHub Actions 的 macOS 构建器（Xcode）编译并通过 19 个单元测试、归档未签名 IPA（`.github/workflows/ios.yml`，artifact `Goodnight-unsigned-ipa`）；真机尚未运行验证，构建与免费 Apple ID 自签安装步骤详见 [ios/README.md](ios/README.md)。
 
 ## 目录结构
@@ -42,13 +42,13 @@ E:\Goodnight
 │   │   ├── ReminderReceiver.kt      到点广播：校验 → 弹出提醒 → 安排下一次；同时处理通知上的动作按钮（打卡 / 10 分钟后再提醒 / 关闭 / 关闭预览）
 │   │   └── BootReceiver.kt          开机 / 更新时间 / 时区变化后恢复提醒
 │   └── ui
-│       ├── AppViewModel.kt          单一状态源（today / records / settings / streak / weeklyStats / launchPoem），处理打开首页请求、关闭提醒、预览提醒
+│       ├── AppViewModel.kt          单一状态源（today / records / settings / streak / weeklyStats / dailyPoem），处理打开首页请求、关闭提醒、预览提醒
 │       ├── AppRoot.kt               Scaffold + iOS 风格液态玻璃悬浮胶囊底部导航（首页/历史/统计/设置）；收到首页请求时切回首页
 │       ├── Destination.kt           底部导航路由
 │       ├── theme\                   配色（暖白/米色/浅咖/夜间深色）、字体、圆角、动态渐变背景
 │       ├── components\              GlassCard、glassSurface、TimePickerDialog
 │       ├── splash\                  PoemSplashScreen：古风诗词启动动画（宣纸 / 明月 / 远山 Canvas、竖排逐字浮现、落款与「好眠」朱印、消散淡出、轻触跳过）
-│       └── screens\                 HomeScreen / HistoryScreen / StatsScreen / SettingsScreen
+│       └── screens\                 HomeScreen（底部「今日诗词」卡片）/ DailyPoemCard / HistoryScreen / StatsScreen / SettingsScreen
 ├── app\src\test\java\...            单元测试：SleepDayTest / StreakCalculatorTest / StatsCalculatorTest / HeadphoneRoutingTest / SystemIslandTest / PoemLibraryTest / PoemDeckTest
 ├── app\src\debug\AndroidManifest.xml 仅 debug 生效：临时导出提醒/开机接收器便于 adb 测试（release 不受影响）
 ├── keystore\goodnight-release.jks   发布签名（仅本机保留：keystore、keystore.properties、local.properties 均已被 .gitignore 忽略，不入库）
@@ -153,12 +153,13 @@ E:\Goodnight
 - 所有数据仅保存在本机（Room 数据库 `goodnight.db` + DataStore `user_settings` + 自定义提醒音频 `files/reminder_media/` + 每日诗词牌堆 DataStore `daily_poem`），无账号、无登录、无服务器、无广告、无第三方统计 SDK，启动诗词动画完全离线。
 - 权限共 9 项：`POST_NOTIFICATIONS`（通知）、`POST_PROMOTED_NOTIFICATIONS`（Android 16+ 系统灵动岛 / 实时更新，普通权限、不弹窗）、`USE_EXACT_ALARM`（Android 13+ 安装即授予的精确闹钟，用于准点提醒）、`SCHEDULE_EXACT_ALARM`（仅 `maxSdkVersion="32"`，Android 12/12L 上的精确闹钟）、`RECEIVE_BOOT_COMPLETED`（重启恢复提醒）、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`（后台稳定）、`FOREGROUND_SERVICE` 与 `FOREGROUND_SERVICE_MEDIA_PLAYBACK`（到点播放提示音频的前台服务）、`WAKE_LOCK`（熄屏播放音频时保持唤醒）。已不再声明 `SYSTEM_ALERT_WINDOW`（悬浮窗）与 `USE_FULL_SCREEN_INTENT`（全屏通知）。
 
-### 13. 古风诗词启动动画（1.5.0）
+### 13. 古风诗词启动动画与首页今日诗词（1.5.0 引入，1.6.0 调慢节奏并展示在首页）
 - **触发时机**：每次冷启动（从桌面图标进入）在首页之上全屏播放；从提醒通知 / 闹钟图标打开（意图带 `EXTRA_OPEN_HOME` / `EXTRA_REMINDER_TAP`）时直接进入首页不播放；播放结束前下方会淡入「轻触任意处跳过」，轻触屏幕任意位置或按返回键立即收束消散；`rememberSaveable` 保证界面重建不会重播。播放期间状态栏 / 导航栏图标强制为深色（宣纸为浅色底），结束后恢复为当前主题对应颜色。
-- **画面**（`ui/splash/PoemSplashScreen.kt`，纯 Compose + Canvas，无图片资源、无网络）：宣纸渐变底（米黄 → 浅褐）+ 固定随机种子的纸纤维与远星 + 左上角明月与暖光晕 + 底部三层淡墨远山与雾气 + 四角轻微暗角；山月装饰在开篇约 0.4 秒内淡入，纸面自第一帧即不透明，遮住下方首页。
-- **书写动画**：诗词竖排，每句一列、字自上而下；列从**右往左**依次推进（首句最右），逐字「浮现」——透明度 0→1、缩放 0.80→1、轻微上移 5dp，相邻字有 2.4 字宽的重叠，整首写完耗时按字数 68ms/字 计（1.7–2.9 秒）。逐字动画在 `graphicsLayer` 绘制阶段读取进度，不触发逐帧重组。主字用系统 `serif` 字体、墨色 `#2E2721`。
-- **落款与印章**：正文写完后左侧「落款列」淡入：词牌 / 诗题 + 「朝代·作者」竖排；其下「好眠」二字朱印（朱红 `#A83A2A` 圆角印面 + 米色内框与白文）以 1.55→1 缩放、-9°→0° 旋转「钤印」落下。
-- **消散与进入首页**：钤印后停留约 0.56 秒，整屏（纸面、诗词、落款、提示）约 0.68 秒淡出、正文轻微上移 12dp，同时露出下方已渲染好的首页；点击跳过时整屏 0.24 秒快速淡出。动画总时长约 3.2–4.4 秒（视诗长而定），跳过约 0.24 秒。
+- **画面**（`ui/splash/PoemSplashScreen.kt`，纯 Compose + Canvas，无图片资源、无网络）：宣纸渐变底（米黄 → 浅褐）+ 固定随机种子的纸纤维与远星 + 左上角明月与暖光晕 + 底部三层淡墨远山与雾气 + 四角轻微暗角；山月装饰随书写进度在开篇约 1–2 秒内淡入，纸面自第一帧即不透明，遮住下方首页。
+- **书写动画**：诗词竖排，每句一列、字自上而下；列从**右往左**依次推进（首句最右），逐字「浮现」——透明度 0→1、缩放 0.80→1、轻微上移 5dp，相邻字有 2.4 字宽的重叠，整首写完耗时按字数 120ms/字 计（2.6–4.6 秒；1.6.0 起由 68ms/字、1.7–2.9 秒调慢）。逐字动画在 `graphicsLayer` 绘制阶段读取进度，不触发逐帧重组。主字用系统 `serif` 字体、墨色 `#2E2721`。
+- **落款与印章**：正文写完后左侧「落款列」淡入：词牌 / 诗题 + 「朝代·作者」竖排；其下「好眠」二字朱印（朱红 `#A83A2A` 圆角印面 + 米色内框与白文）以 1.55→1 缩放、-9°→0° 旋转「钤印」落下（约 0.38 秒）。
+- **消散与进入首页**：钤印后停留约 0.78 秒，整屏（纸面、诗词、落款、提示）约 0.88 秒淡出、正文轻微上移 12dp，同时露出下方已渲染好的首页；点击跳过时整屏 0.24 秒快速淡出。动画总时长约 4.6–6.6 秒（视诗长而定，1.6.0 起由 3.2–4.4 秒调慢），跳过约 0.24 秒。
+- **首页今日诗词（1.6.0 新增，`ui/screens/DailyPoemCard.kt`）**：启动动画结束进入首页后，首页底部（打卡区 / 「今天辛苦了，晚安。」卡片下方、脚注上方）新增「今日诗词」卡片：液态玻璃卡片叠加暖色宣纸色调，左上角小标「今日诗词」+ 右上角「好眠」小朱印，正文与启动动画同样竖排、从右往左排列（17sp 宋体，按卡片宽度自动缩放，长调 7–8 列也排得下），右下角以宋体落款「朝代·作者《题名》」；读屏（TalkBack）整首连读。卡片与启动动画共用 `AppViewModel.dailyPoem`（按自然日刷新，日期变化才重抽），同一天始终是同一首；应用一直开着跨过零点时自动换成新的一首；从提醒入口跳过动画直接打开首页时同样展示今日诗词。
 - **版式自适应**：按屏幕可用宽高出比例缩放字号与列距（7 列五律 / 8 列长调词、9 字长句也能完整排下），`systemBars` 内边距避开状态栏与导航栏；所有列顶对齐、整体居中。
 - **每日诗词保证不重复**（`domain/Poem.kt`、`domain/PoemDeck.kt`、`data/prefs/PoemRepository.kt`）：
   - 内置 70 首公版古诗词（五绝 29、七绝 27、五律 4、词曲 10；每句 ≤ 9 字，题名 ≤ 12 字），全部题材偏夜晚 / 月色 / 山水 / 静思，贴合睡前场景。
@@ -326,14 +327,17 @@ JAVA_HOME="/e/Android Studio APP/jbr" GRADLE_USER_HOME=E:/AndroidDev/gradle-home
 | 1.5.0 启动动画（release 1.5.0 / versionCode 6，覆盖安装自 1.4.0 保留数据）：`dumpsys package` 显示 `versionCode=6` / `versionName=1.5.0`，设置 → 关于显示「版本 1.5.0」；原有上床提醒 17:20（自定义内容 默认文案 · 音频）、放下手机提醒 22:45、计划时间 17:20 / 22:45 保留；冷启动先后经过系统启动窗口（月亮图标 + 宣纸底 `#F8F0E0`）→ 宣纸 / 明月 / 远山 / 纸纤维全屏画面 → 最右列「清浅白石」逐字浮现 → 第 2 列「绿蒲向堪把」、第 3 列「家住水东西」、第 4 列「浣纱明月下」依次向左推进 → 全诗《白石滩》写完，左侧淡入落款「白石滩 唐·王维」并钤「好眠」朱印 → 停留后整屏淡出（3× 慢动作截到首页 + 半透明诗词重影的消散帧）→ 进入首页（「12月29日 · 周二」「晚上好」、今晚打卡数据均在） | 通过 |
 | 1.5.0 启动动画交互（release，自然速度）：同一睡眠日第二次冷启动仍为《白石滩》唐·王维（同日不重抽、牌堆不变）；书写中途轻触屏幕任意处 → 约 0.6 秒后已回到首页（快速淡出）；`am start -n com.jinye.haomian/.MainActivity --ez open_home true` 冷启动 → 只出现系统启动窗口淡入首页，不播放诗词动画 | 通过 |
 | 1.5.0 全新安装（release 1.5.0 与 debug 1.5.0 各自 `adb uninstall` 后全新安装）：新装首启从洗牌袋随机抽中新的诗词——debug 为《渔歌子》（「西塞山前白鹭飞 / 桃花流水鳜鱼肥 / 青箬笠 / 绿蓑衣」4 列，截到右侧三列已写完、最左列「绿蓑衣」正在浮现），release 为《如梦令》（7 列「常记溪亭日暮 / 沉醉不知归路 / 兴尽晚回舟 / 误入藕花深处 / 争渡 / 争渡 / 惊起一滩鸥鹭」共 33 字，按可用宽高自动缩放、整列居中完整显示并进入首页）；全程 logcat 无应用相关 FATAL / 崩溃（crash buffer 中只有 `uiautomator`、`grep` 自身退出时的段错误） | 通过 |
+| 1.6.0 启动动画调慢 + 首页今日诗词（release 1.6.0 / versionCode 7，覆盖安装自 1.5.0 保留数据）：`dumpsys package` 显示 `versionCode=7` / `versionName=1.6.0`，设置 → 关于显示「版本 1.6.0」；当天诗词保持《如梦令·常记溪亭日暮》（宋·李清照，33 字）；计时冷启动（主机毫秒时间戳 + 连续 `screencap`）：+1.2–1.6 秒出现宣纸画面 → +1.7–2.4 秒仅最右两列「常记溪亭日暮」「沉醉」写完 → +2.5–3.2 秒四列 → +4.9–5.7 秒 7 列全诗 + 落款 + 朱印完整停留 → +6.6–7.5 秒整屏淡出（首页 + 半透明诗词重影）→ +7.6–8.4 秒进入首页（含系统启动开销；动画本体约 6.0 秒 = 33 字 × 120ms + 0.38 + 0.78 + 0.88 秒，比 1.5.0 同首的约 4.1 秒明显放慢）；进入首页后底部出现「今日诗词」卡片：与启动动画同一首《如梦令》竖排 7 列从右往左、左上「今日诗词」小标 + 右上「好眠」小朱印 + 右下「宋·李清照《如梦令·常记溪亭日暮》」落款，`uiautomator dump` 含 text「今日诗词」「好眠」「宋·李清照《如梦令·常记溪亭日暮》」与整首正文 `content-desc`「如梦令·常记溪亭日暮，宋·李清照，常记溪亭日暮，沉醉不知归路，兴尽晚回舟，误入藕花深处，争渡，争渡，惊起一滩鸥鹭」；点右上角切深色模式 → 卡片浅字深底、朱印与落款清晰可读，再点恢复浅色 | 通过 |
+| 1.6.0 交互（release，自然速度）：书写中途轻触屏幕任意处（启动后 1.9 秒点击）→ 约 1 秒内已回首页（0.24 秒快速淡出），底部卡片仍为同一首《如梦令》；`am start -n com.jinye.haomian/.MainActivity --ez open_home true` 冷启动 → 不播放诗词动画，直接淡入首页并带同一首「今日诗词」卡片；logcat 无应用相关 FATAL（crash buffer 仅 `uiautomator` 自身退出段错误） | 通过 |
+| 1.6.0 全新安装（release 1.6.0，`adb uninstall` 后全新安装）：新装首启从洗牌袋抽中《春夜洛城闻笛》唐·李白（4 列 28 字）——+3.2 秒截图右侧三列「谁家玉笛暗飞声 / 散入春风满洛城 / 此夜曲中闻折柳」已写完、最左列「何人不起故园情」正在逐字浮现；动画播完进入首页，底部卡片为同一首（「唐·李白《春夜洛城闻笛》」落款，`content-desc`「春夜洛城闻笛，唐·李白，谁家玉笛暗飞声，散入春风满洛城，此夜曲中闻折柳，何人不起故园情」）；设置 → 关于显示「版本 1.6.0」；模拟器无 root、未改系统时间，「应用常开跨零点自动换新诗」仅由单测覆盖（见「已知问题」） | 通过 |
 
-测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，round-8 `221-r8-home-fresh.png` … `259-r8-release-about.png`，round-9 `260-r9-home-fresh.png` … `273-r9-release-about.png`，round-10 `274-r10-release-settings-top.png` … `278-r10-release-preview-shade.png`，round-12 `279-r12-release-start-window.png` … `296-r12-release-fresh-splash-cimu.png`，均未入库）。
+测试过程截图保存在本机 `E:\AndroidDev\goodnight-shots\`（早期 `01-home.png` … `144-release-settings-about.png`，round-3 `01-launch.png` … `115-release-bed-success.png`，round-5 `116-debug-home-fresh.png` … `152-release-bed-success.png`，round-6 `153-debug-home-fresh.png` … `193-release-bed-success.png`，round-7 `194-debug-home.png` … `220-release-bed-success.png`，round-8 `221-r8-home-fresh.png` … `259-r8-release-about.png`，round-9 `260-r9-home-fresh.png` … `273-r9-release-about.png`，round-10 `274-r10-release-settings-top.png` … `278-r10-release-preview-shade.png`，round-12 `279-r12-release-start-window.png` … `296-r12-release-fresh-splash-cimu.png`，round-13 `297-r13-release-splash-early.png` … `306-r13-release-about.png`，均未入库）。
 
 ## 已知问题与系统权限限制说明
 
 - **系统灵动岛（Android 16+ 实时更新 / 各品牌灵动岛）**：1.2.0 起所有提醒统一走系统通知 / 系统灵动岛。本地 MuMu 模拟器为 Android 15（API 35），无法实际弹出 Android 16 实时更新胶囊，只验证了 `island_live` 渠道创建与「通知 + 立即自动播放音频 + 动作按钮 + 点按回首页」的完整链路（与实时更新共用同一套构建代码，仅渠道与 `setRequestPromotedOngoing(true)` / `setShortCriticalText` 分支不同）；OPPO Reno14（ColorOS 17）真机上的流体云胶囊展示、展开卡片与按钮待实测。ColorOS 默认关闭第三方应用的流体云：需在「设置 > 通知 > 流体云」中为本应用开启（或从设置页「系统灵动岛」开关一键跳转，1.4.0 起带高亮定位参数）。
 - **多品牌灵动岛兼容（1.4.0）的验证边界**：各品牌适配规则来自 `tigerduck-app/live-updates-compat` 的真机实测记录与社区适配文档（三星 Now Bar extras、荣耀位图小图标、ColorOS 高亮 key、One UI 8.0 / HyperOS 2 无入口等），本机只有 MuMu 模拟器（Android 15 / API 35），没有三星 One UI 8.5+、小米 HyperOS 3+、荣耀 MagicOS 10、vivo OriginOS 6 或 OPPO ColorOS 16+ 真机，**这些品牌的真机灵动岛效果均未实测**；单元测试覆盖了品牌识别、版本门槛与各品牌专属适配项，模拟器验证了 Android 15 上「系统灵动岛」行禁用提示与提醒回落路径。另外：Android 16 以下（以及三星 One UI 8.0 及更早、小米 HyperOS 2 及更早）没有第三方可用的系统灵动岛入口——小米焦点通知 / 超级岛、vivo 原子通知、荣耀灵动胶囊、OPPO 流体云专用通道均需企业资质 / 白名单 / 商务审批，本应用不会要求这些权限，提醒会以高优先级通知 + 提示音频送达。一加 / 真我 / Redmi / POCO 按与 OPPO / 小米同系统处理，未单独实测。
-- **古风诗词启动动画（1.5.0）的验证边界**：洗牌袋抽诗逻辑由 `PoemLibraryTest`（5 项）与 `PoemDeckTest`（11 项）单测覆盖——一轮 70 天每首恰好一次、新一轮首首避让前一天且换种随机种子仍成立、同日固定、失效 id 清理、单首 / 空诗库边界；模拟器（MuMu Android 15 / 900×1600 / 240dpi）上以 release 与 debug 两个包核对了系统启动窗口 → 宣纸底 + 明月远山 → 逐列从右往左逐字浮现 → 落款 + 「好眠」朱印 → 消散淡出 → 首页的全流程（慢动作帧用临时 `animator_duration_scale=3` 截取后已恢复默认），以及同日二次冷启动同一首、点击跳过、`open_home` 意图跳过。**未在 OPPO Reno14 真机上实测**：不同分辨率 / 刷新率下的字号与列距缩放观感、ColorOS 上系统 `serif` 字体的实际字形（可能回退到 Noto Serif CJK）、ColorOS 启动窗口与诗词动画的衔接需真机确认；「跨自然日换下一首」由单元测试覆盖（模拟器系统时间未改动，未做跨日实测）。
+- **古风诗词启动动画与首页今日诗词（1.5.0 引入 / 1.6.0 调慢并延伸到首页）的验证边界**：洗牌袋抽诗逻辑由 `PoemLibraryTest`（5 项）与 `PoemDeckTest`（11 项）单测覆盖——一轮 70 天每首恰好一次、新一轮首首避让前一天且换种随机种子仍成立、同日固定、失效 id 清理、单首 / 空诗库边界；模拟器（MuMu Android 15 / 900×1600 / 240dpi）上以 release 与 debug 两个包核对了系统启动窗口 → 宣纸底 + 明月远山 → 逐列从右往左逐字浮现 → 落款 + 「好眠」朱印 → 消散淡出 → 首页的全流程（慢动作帧用临时 `animator_duration_scale=3` 截取后已恢复默认），以及同日二次冷启动同一首、点击跳过、`open_home` 意图跳过。1.6.0 在模拟器 release 包上核对了放慢后的节奏（计时逐帧截图）、首页底部「今日诗词」卡片与启动动画同一首（覆盖安装保留数据 + 全新安装两首不同诗：7 列《如梦令》与 4 列《春夜洛城闻笛》）、深浅色模式与读屏 `content-desc`。**未在 OPPO Reno14 真机上实测**：不同分辨率 / 刷新率下的字号与列距缩放观感（首页卡片按可用宽度自动缩放，窄屏 / 系统大字号下是否仍完整可读未验证）、ColorOS 上系统 `serif` 字体的实际字形（可能回退到 Noto Serif CJK）、ColorOS 启动窗口与诗词动画的衔接、真机上放慢后的节奏观感均需真机确认；「跨自然日换下一首」由单元测试覆盖抽诗逻辑，模拟器无 root、未改动系统时间，**「应用常开跨零点自动换诗」未做跨日实测**。
 - **应用内不显示流体云胶囊**：ColorOS 默认在来源应用处于前台时不显示流体云胶囊，这是系统策略，第三方应用无法绕过。因此应用内到点时，提醒通过通知栏通知 + 立即自动循环播放的提示音频送达（不需要点击）；离开应用后系统会正常显示胶囊 / 通知。这是与「微信级」体验唯一的已知系统级差异。
 - **杀后台后能否送达取决于 ColorOS 自启动与后台策略**：原生 Android 上 `setAlarmClock` 闹钟 + `USE_EXACT_ALARM` 可保证进程被杀后仍准点唤醒（已在模拟器验证）；但 ColorOS 会额外拦截被划掉应用的自启动与后台行为，首次安装后请在「设置 > 应用 > 自启动」允许「今夜好眠」（设置页「自启动」行可一键跳转）并允许「后台运行」（设置页开关），否则划掉后台后可能收不到提醒。强行停止（系统设置里的「强行停止」）会清空全部闹钟并禁止广播直到再次打开应用，任何应用（包括微信）都无法绕过。
 - **真机未验证**：整套实测在 MuMu 模拟器（Android 15 / API 35）上完成，没有 OPPO Reno14 / ColorOS 17 真机，也没有其他品牌 Android 16+ 真机。ColorOS 的后台管理比原生 Android 更严格，首次在真机安装后建议按设置页提示，在「应用耗电管理」里允许自启动和后台运行，并保持「闹钟和提醒」「通知权限」「流体云」开启；其他品牌（小米 HyperOS 3+、荣耀 MagicOS 10+、vivo OriginOS 6+、三星 One UI 8.5+）同样建议允许自启动与后台运行、保持通知权限开启。

@@ -65,12 +65,12 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-private const val REVEAL_PER_CHAR_MS = 68L
-private const val MIN_REVEAL_MS = 1700L
-private const val MAX_REVEAL_MS = 2900L
-private const val SEAL_MS = 300
-private const val HOLD_MS = 560L
-private const val EXIT_MS = 680
+private const val REVEAL_PER_CHAR_MS = 120L
+private const val MIN_REVEAL_MS = 2600L
+private const val MAX_REVEAL_MS = 4600L
+private const val SEAL_MS = 380
+private const val HOLD_MS = 780L
+private const val EXIT_MS = 880
 private const val EXIT_SKIP_MS = 240
 private const val CHAR_OVERLAP = 2.4f
 

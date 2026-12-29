@@ -80,6 +80,7 @@ fun HomeScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> Unit
     val record by vm.todayRecord.collectAsStateWithLifecycle()
     val streak by vm.streak.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val dailyPoem by vm.dailyPoem.collectAsStateWithLifecycle()
     val hour by produceState(initialValue = LocalTime.now().hour) {
         while (true) {
             value = LocalTime.now().hour
@@ -284,6 +285,11 @@ fun HomeScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> Unit
                     }
                 }
             }
+        }
+
+        dailyPoem?.let { poem ->
+            Spacer(Modifier.height(22.dp))
+            DailyPoemCard(poem = poem, backdrop = backdrop)
         }
 
         Spacer(Modifier.height(18.dp))

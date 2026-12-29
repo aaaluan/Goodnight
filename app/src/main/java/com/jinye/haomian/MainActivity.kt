@@ -44,14 +44,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
-            val launchPoem by vm.launchPoem.collectAsStateWithLifecycle()
+            val poem by vm.dailyPoem.collectAsStateWithLifecycle()
             GoodnightTheme(themeMode = settings.themeMode) {
                 var showSplash by rememberSaveable { mutableStateOf(!skipSplash) }
                 Box(Modifier.fillMaxSize()) {
                     AppRoot(vm)
                     if (showSplash) {
                         PoemSplashScreen(
-                            poem = launchPoem,
+                            poem = poem,
                             onFinished = { showSplash = false },
                         )
                     }

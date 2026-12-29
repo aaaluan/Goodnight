@@ -56,13 +56,6 @@ class AppViewModel(
     private val poemRepository: PoemRepository,
 ) : ViewModel() {
 
-    private val _launchPoem = MutableStateFlow<Poem?>(null)
-    val launchPoem: StateFlow<Poem?> = _launchPoem.asStateFlow()
-
-    init {
-        viewModelScope.launch { _launchPoem.value = poemRepository.dailyPoem() }
-    }
-
     private val minuteTicker: Flow<Long> = flow {
         while (true) {
             emit(System.currentTimeMillis())
@@ -118,6 +111,17 @@ class AppViewModel(
         .map { SleepDay.of(it) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, SleepDay.of(System.currentTimeMillis()))
+
+    // Today's poem (calendar day), shared by the launch splash and the Home page card; a new
+    // poem is drawn when the calendar date rolls over while the app stays open.
+    val dailyPoem: StateFlow<Poem?> = merge(
+        minuteTicker,
+        timeChangeSignals.map { System.currentTimeMillis() },
+    )
+        .map { LocalDate.now() }
+        .distinctUntilChanged()
+        .map { poemRepository.dailyPoem(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val settings: StateFlow<UserSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())

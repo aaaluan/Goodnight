@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -95,6 +96,7 @@ import com.jinye.haomian.data.prefs.ReminderContent
 import com.jinye.haomian.data.prefs.ThemeMode
 import com.jinye.haomian.data.prefs.UserSettings
 import com.jinye.haomian.reminders.NotificationHelper
+import com.jinye.haomian.reminders.OemSettings
 import com.jinye.haomian.reminders.ReminderMediaImport
 import com.jinye.haomian.reminders.ReminderType
 import com.jinye.haomian.reminders.SystemIsland
@@ -372,7 +374,7 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             SettingsLinkRow(
                 icon = Icons.Outlined.Autorenew,
                 title = "自启动",
-                subtitle = "OPPO / 一加 / 真我 / 小米 / vivo 等需允许自启动和后台运行，划掉后台后仍能准时收到提醒；点击前往系统设置",
+                subtitle = "小米 / 华为 / 荣耀 / vivo / OPPO / 一加 / 真我 / 三星 / 魅族等需允许自启动和后台运行，划掉后台后仍能准时收到提醒；点击前往系统设置",
                 onClick = {
                     if (!openAutoStartSettings(context)) {
                         onMessage("未找到自启动设置页，请在系统设置中允许「今夜好眠」自启动")
@@ -382,7 +384,7 @@ fun SettingsScreen(vm: AppViewModel, backdrop: Backdrop, onMessage: (String) -> 
             Text(
                 text = "以上开关都可以直接在这里开启或关闭，关闭后立即生效；打开时若缺少系统权限，会引导你前往系统设置授权。到点后提醒会以系统灵动岛或通知栏弹出，并自动循环播放自定义提示音频。\n\n" +
                     "系统灵动岛使用 Android 16 及以上系统的「实时更新」标准：OPPO / 一加 / 真我（ColorOS 16+ 流体云，需在系统设置中为本应用开启「实时活动 / 流体云」开关，默认关闭）、小米 / Redmi / POCO（HyperOS 3+ 超级岛）、荣耀（MagicOS 10+ 灵动胶囊）、vivo（OriginOS 6+ 原子岛）、三星（One UI 8.5+ Now Bar）以及原生 Android 16+ 都会显示；Android 15 及以下或未实现实时更新的系统没有第三方灵动岛入口，提醒会以高优先级通知和提示音频送达。\n\n" +
-                    "ColorOS 建议同时开启「流体云」（设置 > 通知 > 流体云）、「自启动」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），划掉后台后仍能准时收到提醒；在应用内时，ColorOS 默认不会显示流体云胶囊，提醒会通过通知和提示音送达。",
+                    "ColorOS 建议同时开启「流体云」（设置 > 通知 > 流体云）、「自启动」和「后台运行」（设置 > 电池 > 应用耗电管理 > 今夜好眠），划掉后台后仍能准时收到提醒；在应用内时，ColorOS 默认不会显示流体云胶囊，提醒会通过通知和提示音送达。小米、华为、荣耀、vivo、三星、魅族等机型同样需要在「自启动」入口允许自启动和后台运行，否则清理后台后可能收不到提醒。",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary,
                 modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
@@ -866,7 +868,7 @@ private fun ReminderContentDialog(
             shape = RoundedCornerShape(32.dp),
             color = palette.surface,
             border = BorderStroke(1.dp, palette.glassBorder),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            modifier = Modifier.padding(horizontal = 20.dp).widthIn(max = 420.dp).fillMaxWidth(),
         ) {
             Column(
                 modifier = Modifier
@@ -1107,26 +1109,21 @@ private fun openExactAlarmSettings(context: Context) {
     runCatching { context.startActivity(intent) }.onFailure { openAppDetailsSettings(context) }
 }
 
-// ColorOS has moved the auto-start page between releases, so try the known components/actions
-// in order; returns false when none of them exist so the caller can point the user elsewhere.
+// OEM ROMs rename or move the auto-start page between releases, so probe the brand's known
+// targets in order; the app details page is the final fallback and always resolves.
 private fun openAutoStartSettings(context: Context): Boolean {
-    val pkg = context.packageName
-    val candidates = listOf(
-        Intent().setClassName(
-            "com.coloros.safecenter",
-            "com.coloros.safecenter.permission.startup.StartupAppListActivity",
-        ),
-        Intent().setClassName(
-            "com.coloros.safecenter",
-            "com.coloros.safecenter.startupapp.StartupAppListActivity",
-        ),
-        Intent("com.coloros.safecenter.startupapp.action.StartupAppListActivity").setPackage("com.coloros.safecenter"),
-        Intent().setClassName(
-            "com.oppo.safe",
-            "com.oppo.safe.permission.startup.StartupAppListActivity",
-        ),
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")),
-    )
+    val oem = OemSettings.oemOf(Build.MANUFACTURER, Build.BRAND)
+    val brandTargets = OemSettings.autoStartTargets(oem).map { target ->
+        if (target.className != null) {
+            Intent().setClassName(target.packageName, target.className)
+        } else {
+            Intent(target.action).setPackage(target.packageName)
+        }.apply {
+            if (target.withAppPackageExtra) putExtra("packageName", context.packageName)
+        }
+    }
+    val candidates = brandTargets +
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
     for (intent in candidates) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { context.startActivity(intent) }.isSuccess) return true

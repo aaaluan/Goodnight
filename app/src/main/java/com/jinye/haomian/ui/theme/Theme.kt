@@ -16,9 +16,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -205,6 +207,12 @@ fun GoodnightTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
     }
     val palette = if (dark) DarkPalette else LightPalette
     val scheme = remember(dark) { palette.toColorScheme() }
+    // Some phones allow 150%–200% system font scales, which overflow the fixed-height calendar
+    // cells, month tiles and bottom bar; cap the scale at 130% (smaller sizes follow the system).
+    val systemDensity = LocalDensity.current
+    val density = remember(systemDensity) {
+        Density(systemDensity.density, systemDensity.fontScale.coerceAtMost(1.3f))
+    }
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -215,7 +223,10 @@ fun GoodnightTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
             }
         }
     }
-    CompositionLocalProvider(LocalGoodnightPalette provides palette) {
+    CompositionLocalProvider(
+        LocalGoodnightPalette provides palette,
+        LocalDensity provides density,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = GoodnightTypography,

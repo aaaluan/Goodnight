@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +88,11 @@ import java.time.YearMonth
 
 private val EarliestBrowsableMonth: YearMonth = YearMonth.of(2000, 1)
 
+// Matches the solar-term table (2000–2099) so every browsable month can label festivals/terms.
+private val LatestBrowsableMonth: YearMonth = YearMonth.of(2099, 12)
+
+private val DialogMaxWidth = 420.dp
+
 @Composable
 fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
     val palette = LocalGoodnightPalette.current
@@ -105,7 +112,7 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
     }
     val currentMonth = remember(today) { YearMonth.from(today) }
     var selectedMonth by remember { mutableStateOf(currentMonth) }
-    val month = selectedMonth.coerceIn(EarliestBrowsableMonth, currentMonth)
+    val month = selectedMonth.coerceIn(EarliestBrowsableMonth, LatestBrowsableMonth)
     var showMonthPicker by remember { mutableStateOf(false) }
     var editingDay by remember { mutableStateOf<LocalDate?>(null) }
 
@@ -119,7 +126,7 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
         Text("历史记录", style = MaterialTheme.typography.headlineMedium, color = palette.textPrimary)
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "轻点日期查看或补录，轻点年月可跨年查询",
+            text = "轻点日期查看或补录，轻点年月可跨年查看任意月份",
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
         )
@@ -130,6 +137,7 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
             month = month,
             currentMonth = currentMonth,
             earliestMonth = EarliestBrowsableMonth,
+            latestMonth = LatestBrowsableMonth,
             today = today,
             byDay = byDay,
             onMonthChange = { selectedMonth = it },
@@ -182,6 +190,7 @@ fun HistoryScreen(vm: AppViewModel, backdrop: Backdrop) {
             initialMonth = month,
             currentMonth = currentMonth,
             earliestMonth = EarliestBrowsableMonth,
+            latestMonth = LatestBrowsableMonth,
             recordMonths = recordMonths,
             onDismiss = { showMonthPicker = false },
             onSelect = {
@@ -198,6 +207,7 @@ private fun CalendarCard(
     month: YearMonth,
     currentMonth: YearMonth,
     earliestMonth: YearMonth,
+    latestMonth: YearMonth,
     today: LocalDate,
     byDay: Map<LocalDate, SleepRecordEntity>,
     onMonthChange: (YearMonth) -> Unit,
@@ -218,7 +228,9 @@ private fun CalendarCard(
         }
         success to partial
     }
+    val isFutureMonth = month > currentMonth
     val summary = when {
+        successCount == 0 && partialCount == 0 && isFutureMonth -> "未来月份 · 仅供查看节日与节气"
         successCount == 0 && partialCount == 0 -> "这个月还没有打卡记录"
         partialCount == 0 -> "打卡成功 $successCount 天"
         successCount == 0 -> "部分记录 $partialCount 天"
@@ -283,7 +295,7 @@ private fun CalendarCard(
             MonthNavButton(
                 icon = Icons.Rounded.ChevronRight,
                 contentDescription = "下个月",
-                enabled = month < currentMonth,
+                enabled = month < latestMonth,
                 onClick = { onMonthChange(month.plusMonths(1)) },
             )
         }
@@ -451,15 +463,12 @@ private fun DayCell(
         isFuture -> "未到"
         else -> "未打卡"
     }
+    // Festival / solar-term labels keep their full accent on future days: previewing upcoming
+    // festivals is the reason future months are browsable; only the day number stays muted.
     val occasionAccent = when (occasion?.kind) {
         OccasionKind.FESTIVAL -> palette.error
         OccasionKind.SOLAR_TERM -> palette.success
         null -> Color.Transparent
-    }
-    val occasionLabelColor = when {
-        occasion == null -> Color.Transparent
-        isFuture -> occasionAccent.copy(alpha = 0.4f)
-        else -> occasionAccent
     }
     val cellDescription = buildString {
         append(DateLabels.monthDay(date))
@@ -518,26 +527,25 @@ private fun DayCell(
             lineHeight = 11.sp,
             maxLines = 1,
             softWrap = false,
-            color = occasionLabelColor,
+            color = occasionAccent,
             fontWeight = if (occasion?.kind == OccasionKind.FESTIVAL) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarLegend() {
     val palette = LocalGoodnightPalette.current
-    Row(
+    // FlowRow so the legend wraps instead of clipping on narrow screens / large font scales.
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         LegendDot(fill = palette.primary, border = null, label = "打卡成功")
-        Spacer(Modifier.width(14.dp))
         LegendDot(fill = palette.primary.copy(alpha = 0.16f), border = palette.primary.copy(alpha = 0.5f), label = "部分")
-        Spacer(Modifier.width(14.dp))
         LegendDot(fill = Color.Transparent, border = palette.outline, label = "未打卡")
-        Spacer(Modifier.width(14.dp))
         LegendDot(fill = Color.Transparent, border = palette.primary, borderWidth = 1.5.dp, label = "今天")
     }
 }
@@ -604,6 +612,7 @@ private fun MonthPickerDialog(
     initialMonth: YearMonth,
     currentMonth: YearMonth,
     earliestMonth: YearMonth,
+    latestMonth: YearMonth,
     recordMonths: Map<YearMonth, Int>,
     onDismiss: () -> Unit,
     onSelect: (YearMonth) -> Unit,
@@ -616,7 +625,7 @@ private fun MonthPickerDialog(
             shape = shape,
             color = palette.surface,
             contentColor = palette.textPrimary,
-            modifier = Modifier.fillMaxWidth().border(1.dp, palette.glassBorder, shape),
+            modifier = Modifier.widthIn(max = DialogMaxWidth).fillMaxWidth().border(1.dp, palette.glassBorder, shape),
         ) {
             Column(Modifier.padding(24.dp)) {
                 Text(
@@ -626,7 +635,7 @@ private fun MonthPickerDialog(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "可跨年查询任意月份的记录",
+                    text = "可跨年查看任意月份，未来月份可提前查看节日与节气",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
                 )
@@ -652,7 +661,7 @@ private fun MonthPickerDialog(
                     MonthNavButton(
                         icon = Icons.Rounded.ChevronRight,
                         contentDescription = "下一年",
-                        enabled = year < currentMonth.year,
+                        enabled = year < latestMonth.year,
                         onClick = { year += 1 },
                     )
                 }
@@ -667,9 +676,9 @@ private fun MonthPickerDialog(
                             val candidate = YearMonth.of(year, monthNumber)
                             MonthTile(
                                 monthNumber = monthNumber,
-                                enabled = candidate <= currentMonth,
                                 selected = candidate == initialMonth,
                                 current = candidate == currentMonth,
+                                future = candidate > currentMonth,
                                 recordDays = recordMonths[candidate] ?: 0,
                                 onClick = { onSelect(candidate) },
                                 modifier = Modifier.weight(1f),
@@ -692,9 +701,9 @@ private fun MonthPickerDialog(
 @Composable
 private fun MonthTile(
     monthNumber: Int,
-    enabled: Boolean,
     selected: Boolean,
     current: Boolean,
+    future: Boolean,
     recordDays: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -703,17 +712,15 @@ private fun MonthTile(
     val background = when {
         selected -> palette.primary
         current -> palette.primary.copy(alpha = 0.14f)
-        enabled -> palette.surfaceVariant.copy(alpha = 0.75f)
-        else -> palette.surfaceVariant.copy(alpha = 0.35f)
+        else -> palette.surfaceVariant.copy(alpha = 0.75f)
     }
     val foreground = when {
         selected -> palette.onPrimary
         current -> palette.primary
-        enabled -> palette.textPrimary
-        else -> palette.textSecondary.copy(alpha = 0.35f)
+        future -> palette.textSecondary
+        else -> palette.textPrimary
     }
     val subLabel = when {
-        !enabled -> null
         current -> "本月"
         recordDays > 0 -> "$recordDays 天记录"
         else -> null
@@ -728,16 +735,16 @@ private fun MonthTile(
         when {
             current -> append("，本月")
             recordDays > 0 -> append("，$recordDays 天记录")
-            !enabled -> append("，未到")
+            future -> append("，未来月份")
         }
     }
     Column(
         modifier = modifier
-            .height(58.dp)
+            .heightIn(min = 60.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(background)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .clickable(onClick = onClick)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -845,7 +852,7 @@ private fun RecordEditDialog(
             shape = shape,
             color = palette.surface,
             contentColor = palette.textPrimary,
-            modifier = Modifier.fillMaxWidth().border(1.dp, palette.glassBorder, shape),
+            modifier = Modifier.widthIn(max = DialogMaxWidth).fillMaxWidth().border(1.dp, palette.glassBorder, shape),
         ) {
             Column(Modifier.padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

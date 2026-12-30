@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -115,19 +116,26 @@ fun AppRoot(vm: AppViewModel) {
                 )
             },
         ) { innerPadding ->
-            NavHost(
-                navController = navController,
-                startDestination = Destination.HOME.route,
+            // Tablets, foldables and Android 16 large-screen windows (which ignore the portrait
+            // lock) get a centered column instead of cards stretched across the whole screen.
+            Box(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
-                enterTransition = { fadeIn(animationSpec = tween(260)) },
-                exitTransition = { fadeOut(animationSpec = tween(160)) },
-                popEnterTransition = { fadeIn(animationSpec = tween(260)) },
-                popExitTransition = { fadeOut(animationSpec = tween(160)) },
+                contentAlignment = Alignment.TopCenter,
             ) {
-                composable(Destination.HOME.route) { HomeScreen(vm, backdrop, showMessage) }
-                composable(Destination.HISTORY.route) { HistoryScreen(vm, backdrop) }
-                composable(Destination.STATS.route) { StatsScreen(vm, backdrop) }
-                composable(Destination.SETTINGS.route) { SettingsScreen(vm, backdrop, showMessage) }
+                NavHost(
+                    navController = navController,
+                    startDestination = Destination.HOME.route,
+                    modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize(),
+                    enterTransition = { fadeIn(animationSpec = tween(260)) },
+                    exitTransition = { fadeOut(animationSpec = tween(160)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(260)) },
+                    popExitTransition = { fadeOut(animationSpec = tween(160)) },
+                ) {
+                    composable(Destination.HOME.route) { HomeScreen(vm, backdrop, showMessage) }
+                    composable(Destination.HISTORY.route) { HistoryScreen(vm, backdrop) }
+                    composable(Destination.STATS.route) { StatsScreen(vm, backdrop) }
+                    composable(Destination.SETTINGS.route) { SettingsScreen(vm, backdrop, showMessage) }
+                }
             }
         }
     }
@@ -153,6 +161,7 @@ private fun GlassSnackbar(data: SnackbarData) {
 private val NavTabWidth = 60.dp
 private val NavBarHeight = 50.dp
 private val NavBarPadding = 6.dp
+private val ContentMaxWidth = 560.dp
 
 @Composable
 private fun GlassBottomBar(

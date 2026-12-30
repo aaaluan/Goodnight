@@ -65,12 +65,14 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-private const val REVEAL_PER_CHAR_MS = 120L
-private const val MIN_REVEAL_MS = 2600L
-private const val MAX_REVEAL_MS = 4600L
-private const val SEAL_MS = 380
-private const val HOLD_MS = 780L
-private const val EXIT_MS = 880
+private const val REVEAL_PER_CHAR_MS = 150L
+private const val MIN_REVEAL_MS = 3200L
+private const val MAX_REVEAL_MS = 5600L
+private const val SEAL_MS = 420
+// After the whole poem and seal are visible the page lingers for HOLD_MS so it can be read
+// before dissolving; reveal is 3.2–5.6 s, so the full run lasts roughly 7–9.3 s.
+private const val HOLD_MS = 2400L
+private const val EXIT_MS = 900
 private const val EXIT_SKIP_MS = 240
 private const val CHAR_OVERLAP = 2.4f
 

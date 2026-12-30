@@ -36,6 +36,18 @@
 		AA000000000000000000021B /* SleepDayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000011B /* SleepDayTests.swift */; };
 		AA000000000000000000021C /* StreakCalculatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000011C /* StreakCalculatorTests.swift */; };
 		AA000000000000000000021D /* StatsCalculatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000011D /* StatsCalculatorTests.swift */; };
+		AA000000000000000000021E /* Poem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000121 /* Poem.swift */; };
+		AA000000000000000000021F /* ChineseCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000122 /* ChineseCalendar.swift */; };
+		AA0000000000000000000220 /* PoemDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000123 /* PoemDeck.swift */; };
+		AA0000000000000000000221 /* Letter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000124 /* Letter.swift */; };
+		AA0000000000000000000222 /* PoemStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000125 /* PoemStore.swift */; };
+		AA0000000000000000000223 /* PoemSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000126 /* PoemSplashView.swift */; };
+		AA0000000000000000000224 /* DailyPoemCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000127 /* DailyPoemCard.swift */; };
+		AA0000000000000000000225 /* LetterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000128 /* LetterSheet.swift */; };
+		AA0000000000000000000226 /* PoemLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000129 /* PoemLibraryTests.swift */; };
+		AA0000000000000000000227 /* PoemDeckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000012A /* PoemDeckTests.swift */; };
+		AA0000000000000000000228 /* ChineseCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000012B /* ChineseCalendarTests.swift */; };
+		AA0000000000000000000229 /* LetterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000012C /* LetterTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -102,6 +114,18 @@
 		AA000000000000000000011E /* Goodnight.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Goodnight.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA000000000000000000011F /* GoodnightWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GoodnightWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA0000000000000000000120 /* GoodnightTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GoodnightTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000121 /* Poem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Poem.swift; sourceTree = "<group>"; };
+		AA0000000000000000000122 /* ChineseCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChineseCalendar.swift; sourceTree = "<group>"; };
+		AA0000000000000000000123 /* PoemDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoemDeck.swift; sourceTree = "<group>"; };
+		AA0000000000000000000124 /* Letter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Letter.swift; sourceTree = "<group>"; };
+		AA0000000000000000000125 /* PoemStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoemStore.swift; sourceTree = "<group>"; };
+		AA0000000000000000000126 /* PoemSplashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoemSplashView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000127 /* DailyPoemCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyPoemCard.swift; sourceTree = "<group>"; };
+		AA0000000000000000000128 /* LetterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LetterSheet.swift; sourceTree = "<group>"; };
+		AA0000000000000000000129 /* PoemLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoemLibraryTests.swift; sourceTree = "<group>"; };
+		AA000000000000000000012A /* PoemDeckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoemDeckTests.swift; sourceTree = "<group>"; };
+		AA000000000000000000012B /* ChineseCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChineseCalendarTests.swift; sourceTree = "<group>"; };
+		AA000000000000000000012C /* LetterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LetterTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -173,6 +197,10 @@
 				AA000000000000000000011B /* SleepDayTests.swift */,
 				AA000000000000000000011C /* StreakCalculatorTests.swift */,
 				AA000000000000000000011D /* StatsCalculatorTests.swift */,
+				AA0000000000000000000129 /* PoemLibraryTests.swift */,
+				AA000000000000000000012A /* PoemDeckTests.swift */,
+				AA000000000000000000012B /* ChineseCalendarTests.swift */,
+				AA000000000000000000012C /* LetterTests.swift */,
 			);
 			path = GoodnightTests;
 			sourceTree = "<group>";
@@ -202,6 +230,10 @@
 				AA0000000000000000000104 /* SleepDay.swift */,
 				AA0000000000000000000105 /* StreakCalculator.swift */,
 				AA0000000000000000000106 /* StatsCalculator.swift */,
+				AA0000000000000000000121 /* Poem.swift */,
+				AA0000000000000000000122 /* ChineseCalendar.swift */,
+				AA0000000000000000000123 /* PoemDeck.swift */,
+				AA0000000000000000000124 /* Letter.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -211,6 +243,7 @@
 			children = (
 				AA0000000000000000000107 /* GoodnightStore.swift */,
 				AA0000000000000000000108 /* ReminderMediaStore.swift */,
+				AA0000000000000000000125 /* PoemStore.swift */,
 			);
 			path = Store;
 			sourceTree = "<group>";
@@ -259,6 +292,9 @@
 				AA0000000000000000000113 /* SettingsView.swift */,
 				AA0000000000000000000114 /* ReminderContentSheet.swift */,
 				AA0000000000000000000115 /* TimeEditSheet.swift */,
+				AA0000000000000000000126 /* PoemSplashView.swift */,
+				AA0000000000000000000127 /* DailyPoemCard.swift */,
+				AA0000000000000000000128 /* LetterSheet.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -414,6 +450,14 @@
 				AA0000000000000000000213 /* SettingsView.swift in Sources */,
 				AA0000000000000000000214 /* ReminderContentSheet.swift in Sources */,
 				AA0000000000000000000215 /* TimeEditSheet.swift in Sources */,
+				AA000000000000000000021E /* Poem.swift in Sources */,
+				AA000000000000000000021F /* ChineseCalendar.swift in Sources */,
+				AA0000000000000000000220 /* PoemDeck.swift in Sources */,
+				AA0000000000000000000221 /* Letter.swift in Sources */,
+				AA0000000000000000000222 /* PoemStore.swift in Sources */,
+				AA0000000000000000000223 /* PoemSplashView.swift in Sources */,
+				AA0000000000000000000224 /* DailyPoemCard.swift in Sources */,
+				AA0000000000000000000225 /* LetterSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -434,6 +478,10 @@
 				AA000000000000000000021B /* SleepDayTests.swift in Sources */,
 				AA000000000000000000021C /* StreakCalculatorTests.swift in Sources */,
 				AA000000000000000000021D /* StatsCalculatorTests.swift in Sources */,
+				AA0000000000000000000226 /* PoemLibraryTests.swift in Sources */,
+				AA0000000000000000000227 /* PoemDeckTests.swift in Sources */,
+				AA0000000000000000000228 /* ChineseCalendarTests.swift in Sources */,
+				AA0000000000000000000229 /* LetterTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -579,7 +627,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Goodnight/Info.plist;
@@ -588,7 +636,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jinye.haomian;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -603,7 +651,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Goodnight/Info.plist;
@@ -612,7 +660,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jinye.haomian;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -625,7 +673,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = GoodnightWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -634,7 +682,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jinye.haomian.GoodnightWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -648,7 +696,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = GoodnightWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -657,7 +705,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jinye.haomian.GoodnightWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -672,10 +720,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jinye.haomianTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -690,10 +738,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jinye.haomianTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

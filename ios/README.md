@@ -1,8 +1,8 @@
 # 今夜好眠 iOS 版
 
-与 Android 版功能对齐的 SwiftUI 客户端：每天点一下「我已经上床了」完成打卡，顺手记录「我准备放下手机了」；本地通知 + 自定义提示音 + 灵动岛 / 实时活动（ActivityKit），不需要账号、不联网，数据只保存在本机。
+与 Android 版功能对齐的 SwiftUI 客户端：每天点一下「我已经上床了」完成打卡，顺手记录「我准备放下手机了」；本地通知 + 自定义提示音 + 灵动岛 / 实时活动（ActivityKit），不需要账号、不联网，数据只保存在本机。冷启动以古风宣纸卷轴逐字书写当日诗词，首页常驻「今日诗词」卡片；长按卡片上的「好眠」朱印还有一封彩蛋信。
 
-- 版本：1.0.0（Build 1）
+- 版本：1.1.0（Build 2）
 - 最低系统：iOS 17.0
 - 技术栈：Swift 5、SwiftUI、UserNotifications、ActivityKit + WidgetKit、AVFoundation，无第三方依赖
 - Bundle ID：主应用 `com.jinye.haomian`，Widget 扩展 `com.jinye.haomian.GoodnightWidget`（可在 Xcode 中改成自己的前缀）
@@ -63,10 +63,15 @@ ios/
 │   ├── Domain/
 │   │   ├── SleepDay.swift            04:00 睡眠日分界、日期时间格式化、问候语
 │   │   ├── StreakCalculator.swift    连续打卡天数
-│   │   └── StatsCalculator.swift     本周统计（周一为一周起点、跨午夜归一化、间隔）
+│   │   ├── StatsCalculator.swift     本周统计（周一为一周起点、跨午夜归一化、间隔）
+│   │   ├── Poem.swift                诗词模型与内置诗库 PoemLibrary（115 首公版古诗词，与 Android 版同一份诗库）：含节日 / 节气 → 相关诗词映射与按日期取优先诗词
+│   │   ├── PoemDeck.swift            每日抽诗（洗牌袋）：一轮内不重复、重洗不与前一天撞诗、当日固定；传入优先诗词时从牌堆候选中优先抽取，另含可复现随机数 SeededGenerator
+│   │   ├── ChineseCalendar.swift     农历换算（1900-01-31–2100-12-31）、农历节日（闰月不重复过节）、二十四节气（2000–2099，寿星公式 + 例外年修正）、年月 YearMonth
+│   │   └── Letter.swift              彩蛋信件的文案（收信人、正文、祝愿、署名、日期）
 │   ├── Store/
 │   │   ├── GoodnightStore.swift      单一状态源：JSON 持久化到 Application Support，变更即重排通知
-│   │   └── ReminderMediaStore.swift  音频导入到 Library/Sounds（系统通知提示音从这里按文件名读取）
+│   │   ├── ReminderMediaStore.swift  音频导入到 Library/Sounds（系统通知提示音从这里按文件名读取）
+│   │   └── PoemStore.swift           每日诗词状态：洗牌袋牌堆持久化到 poem.json，按日历日（非 04:00 睡眠日）取诗，节日 / 节气优先相关诗词
 │   ├── Notifications/
 │   │   ├── NotificationManager.swift 通知授权、分类 / 动作按钮、未来 15 个睡眠日滚动排期、预览、动作处理
 │   │   └── AudioPreviewPlayer.swift  应用内预览：AVAudioPlayer 循环播放，最长 180 秒，duckOthers
@@ -76,11 +81,14 @@ ios/
 │   │   └── ReminderActivityAttributes.swift  主应用与 Widget 共用的 ActivityAttributes
 │   ├── Theme/
 │   │   ├── Palette.swift             暖白 / 夜间深色两套配色
-│   │   └── Components.swift          液态玻璃卡片（ultraThinMaterial）与按钮样式
+│   │   └── Components.swift          液态玻璃卡片（ultraThinMaterial）、按钮样式与可换行 FlowLayout
 │   └── Views/
-│       ├── RootView.swift            底部悬浮胶囊导航、主题切换、goodnight:// 回首页
-│       ├── HomeView.swift            首页：问候、连续天数、今日计划、两个打卡按钮、晚安卡片
-│       ├── HistoryView.swift         月历历史、当天详情、补录 / 修改 / 清除 / 删除
+│       ├── RootView.swift            底部悬浮胶囊导航、主题切换、goodnight:// 回首页；启动动画盖层与 560pt 居中限宽、Dynamic Type 上限
+│       ├── PoemSplashView.swift      古风诗词启动动画：宣纸 / 明月 / 远山画布，竖排从右往左逐字浮现（150ms/字、3.2–5.6 秒），钤「好眠」朱印后停留 2.4 秒再 0.9 秒淡出；轻触跳过
+│       ├── HomeView.swift            首页：问候、连续天数、今日计划、两个打卡按钮、晚安卡片、今日诗词卡片
+│       ├── DailyPoemCard.swift       今日诗词卡片（竖排从右往左）与「好眠」朱印 SealBadge；长按朱印弹出彩蛋信件
+│       ├── LetterSheet.swift         彩蛋「一封信」：宣纸底、竖排章节 + 正文 + 署名 + 朱印
+│       ├── HistoryView.swift         月历历史（2000-01 – 2099-12 跨年选择器、节日 / 节气标注、未来年月查看）、当天详情、补录 / 修改 / 清除 / 删除
 │       ├── StatsView.swift           本周统计、7 天状态条、四个统计卡、每日间隔柱状图
 │       ├── SettingsView.swift        提醒开关、通知权限、系统灵动岛开关、主题、关于、清除本地数据
 │       ├── ReminderContentSheet.swift 自定义提醒文字与提示音频、预览提醒
@@ -92,7 +100,11 @@ ios/
 ├── GoodnightTests/
 │   ├── SleepDayTests.swift
 │   ├── StreakCalculatorTests.swift
-│   └── StatsCalculatorTests.swift
+│   ├── StatsCalculatorTests.swift
+│   ├── PoemLibraryTests.swift
+│   ├── PoemDeckTests.swift
+│   ├── ChineseCalendarTests.swift
+│   └── LetterTests.swift
 └── Goodnight/Assets.xcassets         图标（深紫底 + 米色月亮，与 Android 启动图标一致）与强调色
 ```
 
@@ -109,6 +121,14 @@ ios/
 - 提醒内容页「预览提醒」：立即发一条预览通知 + 若开启灵动岛则显示预览实时活动 + 有音频时循环播放约 3 分钟，关闭页面即全部停止。
 - 设置：提醒开关、通知权限状态、系统灵动岛（实时活动）开关、外观（跟随系统 / 浅色 / 深色）、关于（版本、GitHub、微信，点按复制）、清除本地数据（二次确认）。
 - 主题：浅色暖白 / 深色夜间两套配色，首页右上角按钮可在浅色与深色间快速切换。
+- 古风诗词启动动画（1.1.0 同步 Android 1.8.0）：冷启动以宣纸卷轴呈现当日诗词——竖排、从右往左逐字浮现（逐字 150ms，整首约 3.2–5.6 秒），落款处钤「好眠」朱印，整首停留约 2.4 秒后约 0.9 秒淡出进入首页；轻触任意处跳过；从提醒通知 / `goodnight://` 打开时不播放。
+- 今日诗词卡片（1.1.0 同步）：首页常驻展示今天这首诗词（竖排从右往左 + 「好眠」朱印 + 朝代·作者《题名》落款）。115 首公版诗库洗牌袋抽取：每天一首、当天固定，一轮 115 天内不重复，新一轮首日不与前一天重复；农历节日与二十四节气当天优先从牌堆抽取相关诗词。
+- 历史跨年查询与节日 / 节气（1.1.0 同步 Android 1.7.0 / 1.8.0）：轻点历史页顶部年月打开「选择年月」弹窗，可在 2000 年 1 月 – 2099 年 12 月（含未来年月）间任意切换，显示该年每月记录天数；日历日期格下方与图例下方标出农历节日（朱红）与二十四节气（青绿）；未来月份仅供查看，日期不可点；当天详情副标题注明节日 / 节气名称。
+- 多机型适配（1.1.0 同步）：主内容与底部导航在大屏 iPhone / iPad 上居中限宽 560pt；Dynamic Type 上限 `.xxxLarge`，避免超大字号撑破日历格与月份磁贴。
+
+## 彩蛋：长按「好眠」朱印，一封信
+
+在首页「今日诗词」卡片右上角有一枚「好眠」小朱印，**长按约 0.45 秒**（或使用 VoiceOver 的「查看一封信」自定义动作）会弹出一封宣纸底、宋体排版的「一封信」，可上下滚动，「收起」关闭。信件文案以 `ios/Goodnight/Domain/Letter.swift` 为准（公开仓库中可见，仅作彩蛋，不联网、不外发）。此彩蛋为 iOS 专属，Android 版不包含。
 
 ## iOS 平台差异与边界
 
@@ -121,13 +141,17 @@ ios/
 
 ## 测试
 
-`GoodnightTests` 包含三组纯逻辑单测（共 19 个用例，不依赖 UI 与系统权限），已由 GitHub Actions 的 `xcodebuild test` 在 iPhone 模拟器上全部跑通：
+`GoodnightTests` 包含七组纯逻辑单测（共 58 个用例，不依赖 UI 与系统权限），已由 GitHub Actions 的 `xcodebuild test` 在 iPhone 模拟器上全部跑通：
 
 - `SleepDayTests`（7）：04:00 边界归属、key 与日期往返、跨月 / 跨年平移、睡眠日 + 分钟换算到真实时间、HH:mm 格式化。
 - `StreakCalculatorTests`（6）：连续天数、今天未打卡不打断、断签归零、只记放下手机不计入、跨月连续。
 - `StatsCalculatorTests`（6）：周一为一周起点、跨午夜归一化、格式、跳过未来日期与不完整天数、平均与间隔计算。
+- `PoemLibraryTests`（8）：诗库规模、id / 题名唯一、每首格式（行数、每行 2–9 字、无空白、字数与落款）、按 id 查找、fallback 稳定且一轮覆盖全库、节日 / 节气均有相关诗词、新增诗全部带节日 / 节气标签、节日 / 节气当天优先诗词。
+- `PoemDeckTests`（17）：首抽入袋、同日固定、整轮不重复且每首恰好一次、新一轮不与前一天撞诗、多轮连续不回溯、诗库删减清理牌堆、牌堆耗尽重洗不撞诗、单首 / 空库边界、优先诗词（在堆 / 已抽过 / 不重复前一天 / 同日固定 / 高频优先仍整轮覆盖）。
+- `ChineseCalendarTests`（12）：农历换算锚点（含闰月）、1900–2100 范围、2024–2027 节日日期、除夕随腊月大小、闰月不过节、2000–2099 二十四节气日期表（含 2026 年等）、公开例外年修正、100 年节气顺序完整、节气与节日同日节日在前、月内节日节气排序、显示名与种类、YearMonth 跨年翻月与比较。
+- `LetterTests`（2）：信件五段文案逐字保持、正文为整段（无空白、无句号）。
 
 ## 已知验证边界
 
-- 已通过 GitHub Actions 的 macOS 构建器（Xcode）编译主应用、Widget 扩展与测试三个 target，19 个单元测试全部通过，并成功归档未签名 IPA；Windows 本机没有 Xcode，编译与测试结论来自 CI 日志。
-- **尚未在 iPhone 真机或模拟器上人工运行**：界面布局与交互、通知到点弹出、自定义提示音、动作按钮、灵动岛 / 实时活动展示、深浅色外观等实际表现均未人工验证；首次在真机上运行若发现问题，请以 Xcode 与设备日志为准修正。
+- 已通过 GitHub Actions 的 macOS 构建器（Xcode）编译主应用、Widget 扩展与测试三个 target，单元测试全部通过，并成功归档未签名 IPA；Windows 本机没有 Xcode，编译与测试结论来自 CI 日志。
+- **尚未在 iPhone 真机或模拟器上人工运行**：界面布局与交互（含启动诗词动画的节奏、今日诗词卡片竖排版式、彩蛋信件弹层、历史跨年选择器与节日 / 节气标注、宽屏与大字适配）、通知到点弹出、自定义提示音、动作按钮、灵动岛 / 实时活动展示、深浅色外观等实际表现均未人工验证；首次在真机上运行若发现问题，请以 Xcode 与设备日志为准修正。

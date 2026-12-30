@@ -1,5 +1,60 @@
 import SwiftUI
 
+/// Minimal wrapping row layout: packs subviews left to right, centers each finished row and
+/// wraps to a new line when the width runs out.
+struct FlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 6
+    var verticalSpacing: CGFloat = 6
+
+    private struct Row {
+        var items: [(index: Int, size: CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(maxWidth: CGFloat, subviews: Subviews) -> [Row] {
+        var result: [Row] = []
+        var current = Row()
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(.unspecified)
+            let added = current.items.isEmpty ? size.width : size.width + horizontalSpacing
+            if !current.items.isEmpty && current.width + added > maxWidth {
+                result.append(current)
+                current = Row()
+            }
+            current.width += current.items.isEmpty ? size.width : size.width + horizontalSpacing
+            current.items.append((index, size))
+            current.height = max(current.height, size.height)
+        }
+        if !current.items.isEmpty { result.append(current) }
+        return result
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        let laidOutRows = rows(maxWidth: maxWidth, subviews: subviews)
+        let height = laidOutRows.reduce(0) { $0 + $1.height } + CGFloat(max(0, laidOutRows.count - 1)) * verticalSpacing
+        let width = laidOutRows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let laidOutRows = rows(maxWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for row in laidOutRows {
+            var x = bounds.minX + max(0, (bounds.width - row.width) / 2)
+            for item in row.items {
+                subviews[item.index].place(
+                    at: CGPoint(x: x, y: y + (row.height - item.size.height) / 2),
+                    proposal: ProposedViewSize(item.size)
+                )
+                x += item.size.width + horizontalSpacing
+            }
+            y += row.height + verticalSpacing
+        }
+    }
+}
+
 struct GlassCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     var padding: CGFloat = 18

@@ -30,8 +30,12 @@ enum AppTab: String, CaseIterable, Identifiable {
 struct RootView: View {
     @EnvironmentObject private var store: GoodnightStore
     @EnvironmentObject private var notifications: NotificationManager
+    @EnvironmentObject private var poems: PoemStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+
+    @State private var showSplash = true
+    @State private var splashChromeLight = true
 
     var body: some View {
         let palette = Palette.of(colorScheme)
@@ -51,18 +55,32 @@ struct RootView: View {
                 case .settings: SettingsView()
                 }
             }
+            .frame(maxWidth: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             FloatingTabBar(selection: $store.selectedTab)
+                .frame(maxWidth: 560)
+
+            if showSplash {
+                PoemSplashView(
+                    poem: poems.poem,
+                    onFinished: { showSplash = false },
+                    onExitStarted: { splashChromeLight = false }
+                )
+                .zIndex(10)
+            }
         }
-        .preferredColorScheme(store.settings.theme.colorScheme)
+        .dynamicTypeSize(.xSmall ... .xxxLarge)
+        .preferredColorScheme(splashChromeLight && showSplash ? .light : store.settings.theme.colorScheme)
         .onReceive(NotificationCenter.default.publisher(for: .goodnightOpenHome)) { _ in
+            showSplash = false
             withAnimation(.easeInOut(duration: 0.2)) {
                 store.selectedTab = .home
             }
         }
         .onOpenURL { url in
             if url.scheme == "goodnight" {
+                showSplash = false
                 store.selectedTab = .home
             }
         }
@@ -70,7 +88,11 @@ struct RootView: View {
             if phase == .active {
                 notifications.refreshStatus()
                 notifications.reschedule()
+                poems.refresh()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            poems.refresh()
         }
     }
 }

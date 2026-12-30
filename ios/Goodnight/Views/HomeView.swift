@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var store: GoodnightStore
+    @EnvironmentObject private var poems: PoemStore
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var now = Date()
@@ -26,6 +27,10 @@ struct HomeView: View {
                 checkInSection(record: record, palette: palette)
                 if record?.bedTime != nil {
                     goodnightCard(record: record, palette: palette)
+                }
+                if let poem = poems.poem {
+                    DailyPoemCard(poem: poem)
+                        .padding(.top, 4)
                 }
                 Text("完成上床打卡即算当天打卡成功；凌晨 04:00 前的打卡计入前一天")
                     .font(.caption)

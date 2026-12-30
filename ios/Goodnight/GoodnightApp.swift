@@ -11,6 +11,7 @@ struct GoodnightApp: App {
             RootView()
                 .environmentObject(GoodnightStore.shared)
                 .environmentObject(NotificationManager.shared)
+                .environmentObject(PoemStore.shared)
                 .environment(\.locale, Locale(identifier: "zh_CN"))
         }
     }
